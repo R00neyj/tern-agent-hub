@@ -16,6 +16,7 @@ A [Tern](https://github.com/stencil-hq/tern) plugin that gathers the agents from
 - Also lists `claude`, `codex`, `agy`, `omp`, `gemini` and `opencode` started directly in a plain shell
 - Collapsible subagent lists
 - When an agent keeps a task list, shows `3/7 · current item` with a progress bar
+- Rename an agent with the pencil button. For Claude Code and omp the session is renamed too, by sending `/rename` once the agent is idle and its input is empty; for other agents only the name in the list changes
 - Drag cards to reorder them within a state
 - Hover the summary bar or a state label to highlight the agents in that state
 - English and Korean, following Tern's language setting

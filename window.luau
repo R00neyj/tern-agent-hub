@@ -16,7 +16,7 @@ local t = tern.i18n.t
 type Sub = { name: string, note: string, status: string }
 
 type Row = {
-	pane: number, state: string, title: string, agent: string, model: string,
+	pane: number, state: string, title: string, original: string, agent: string, model: string,
 	place: string, message: string, time: string,
 	subs: { Sub }, subs_label: string, open: boolean,
 	tasks_done: number, tasks_total: number, task_now: string,
@@ -70,6 +70,17 @@ local function cli_of(line: string): string?
 	local name = string.lower(string.match(first, "([^/\\]+)$") or first)
 	name = string.gsub(name, "%.%a+$", "")
 	return if CLIS[name] then name else nil
+end
+
+-- "acp claude"와, 복원된 채팅의 "acp --resume claude:<세션 id>"에서 에이전트 이름을 찾음. 모르는 이름이면 옵션이 아닌 첫 단어를 씀
+local function acp_of(line: string): string?
+	local rest = string.match(line, "%f[%w]acp%s+(.*)$")
+	if not rest then return nil end
+	for word in string.gmatch(rest, "%S+") do
+		local name = cli_of(string.match(word, "^(%a[%w_-]+):") or word)
+		if name then return name end
+	end
+	return string.match(rest, "^([^%-%s]%S*)")
 end
 
 local function ago(ms: number, working: boolean): string
@@ -172,6 +183,13 @@ local function tasks_of(best: any): (number, number, string)
 	return done, total, clip(now, 80)
 end
 
+-- 패널에서 붙인 이름. pane과 에이전트 종류가 모두 같을 때만 씀
+type Alias = { name: string, agent: string }
+local function aliases(): { [string]: Alias }
+	local saved: any = tern.kv.get("names")
+	return if type(saved) == "table" then saved else {}
+end
+
 type Tasks = { done: number, total: number, now: string }
 
 -- 건너뛰거나 실패한 항목도 더 할 일이 없으므로 끝난 것으로 셈
@@ -248,6 +266,7 @@ local function collect(cx: WindowCx): { Row }
 			place[tab] = (if #sessions > 1 then s.name .. " · " else "") .. t("row.tab", { n = i })
 		end
 	end
+	local names = aliases()
 	local agents: { [number]: AgentBlock } = {}
 	for _, a in cx.agents:list() do agents[a.pane] = a end
 	local rows: { Row }, alive, changed = {}, {}, false
@@ -265,10 +284,16 @@ local function collect(cx: WindowCx): { Row }
 				changed = true
 			end
 			alive[p.pane] = true
-			local name = string.match(line, "acp%s+(%S+)") or cli or cli_of(line) or cli_of((p :: any).program or "") or cli_of(if a then a.command or "" else "") or "agent"
+			local name = acp_of(line) or acp_of(if a then a.command or "" else "") or cli or cli_of(line) or cli_of((p :: any).program or "") or cli_of(if a then a.command or "" else "") or "agent"
 			local subs: { Sub }, chat: Tasks = {}, { done = 0, total = 0, now = "" }
 			if a then subs, chat = chat_info(cx, p.pane) end
-			local session = if name == "claude" then find_session(p.title, claude) else nil
+			local session: any = nil
+			if name == "claude" then
+				-- 명령에 세션 id가 있으면 그 세션, 없으면 제목으로 찾음
+				local id = string.match(line, "claude:([%x-]+)")
+				for _, s in claude do if s.sessionId == id then session = s end end
+				session = session or find_session(p.title, claude)
+			end
 			if #subs == 0 and session then subs = file_subs(session) end
 			local tasks_done, tasks_total, task_now = chat.done, chat.total, chat.now
 			if session then
@@ -286,6 +311,16 @@ local function collect(cx: WindowCx): { Row }
 			local open = folds[p.pane]
 			if open == nil then open = #subs <= AUTO_OPEN end
 			local label = t(if ended == 0 then "row.subs" elseif ended == #subs then "row.subs_all_done" else "row.subs_done", { n = #subs, done = ended })
+			-- 복원된 채팅은 제목이 정해지기 전까지 실행 명령이 제목으로 옴
+			local titled = p.title ~= "" and p.title ~= line
+			local original = clip(if titled then p.title elseif session then session.name else name, 80)
+			local alias = names[string.format("%.0f", p.pane)]
+			-- 실제 이름이 바뀌었으면 따로 기억할 필요가 없음
+			if alias and alias.name == original then
+				names[string.format("%.0f", p.pane)] = nil
+				tern.kv.set("names", names)
+				alias = nil
+			end
 			table.insert(rows, {
 				subs = tern.json.array(subs),
 				subs_label = label,
@@ -295,7 +330,8 @@ local function collect(cx: WindowCx): { Row }
 				open = open,
 				pane = p.pane,
 				state = state,
-				title = clip(if p.title ~= "" then p.title else name, 80),
+				title = if alias and alias.agent == name then alias.name else original,
+				original = original,
 				agent = clip(name, 20),
 				model = if a and a.model then a.model else "",
 				place = if p.parked then t("row.parked") elseif p.tab then place[p.tab] or "" else "",
@@ -494,6 +530,95 @@ local function fold(pane: number?, cx: WindowCx)
 	refresh(cx)
 end
 
+-- 세션의 실제 이름도 바꾸려고 보낼 차례를 기다리는 이름. claude와 omp만 /rename을 명령으로 받음
+local RENAMES = { claude = true, omp = true }
+local function pending(): { [string]: Alias }
+	local saved: any = tern.kv.get("pending")
+	return if type(saved) == "table" then saved else {}
+end
+
+-- (쓰던 글이 없는지, Tern이 그리는 입력칸인지). 확인하지 못하면 보내지 않음
+local function composer_empty(cx: WindowCx, pane: number): (boolean, boolean)
+	local got, surface = pcall(function() return (cx.session :: any):surface(pane, { nodes = 5000 }) end)
+	if got and type(surface) == "table" then
+		local empty, chat = false, false
+		local function walk(n: any)
+			if type(n) ~= "table" then return end
+			if n.k == "editor" and n.p then chat, empty = true, n.p.text == "" and n.p.sendable ~= false end
+			for _, c in n.c or {} do walk(c) end
+		end
+		walk(surface.dock)
+		if chat then return empty, true end
+	end
+	-- 셸에서 실행한 Claude Code: 아래쪽 두 가로줄 사이의 입력 줄을 봄
+	local ok, read = pcall(function() return (cx.session :: any):read(pane, { lines = 20 }) end)
+	local lines = if ok and type(read) == "table" then read.lines else nil
+	if type(lines) ~= "table" then return false, false end
+	for i = #lines - 1, 2, -1 do
+		if string.find(lines[i - 1], "^──") and string.find(lines[i + 1], "^──") then
+			local text = string.match(lines[i], "^>(.*)$") or string.match(lines[i], "^❯(.*)$")
+			if not text then return false, false end
+			text = string.gsub(string.gsub(text, "\194\160", " "), "^%s+", "")
+			return text == "" or string.find(text, "^Try \"") ~= nil, false
+		end
+	end
+	return false, false
+end
+
+local function send_renames(cx: WindowCx)
+	local queue = pending()
+	if next(queue) == nil then return end
+	local open = {}
+	for _, p in cx.session:panes() do
+		open[string.format("%.0f", p.pane)] = true
+	end
+	local changed = false
+	for id in queue do
+		if not open[id] then queue[id], changed = nil, true end
+	end
+	for _, r in collect(cx) do
+		local id = string.format("%.0f", r.pane)
+		local want = queue[id]
+		if want and want.agent ~= r.agent then
+			queue[id], changed = nil, true
+		elseif want and (r.state == "idle" or r.state == "done") then
+			local empty, chat = composer_empty(cx, r.pane)
+			if empty then
+				queue[id], changed = nil, true
+				-- omp에 try_ask로 보내면 답변이 없어 계속 작업 중으로 남으므로 키 입력으로 보냄
+				local ok, err = pcall(function()
+					if chat and r.agent ~= "omp" then cx.agents:try_ask(r.pane, "/rename " .. want.name) else cx:run(r.pane, "/rename " .. want.name .. "\r") end
+				end)
+				if not ok then tern.log.error("agent-hub rename", err) end
+			end
+		end
+	end
+	if changed then tern.kv.set("pending", queue) end
+end
+
+-- 값은 "<pane>,<이름>". 이름이 비었거나 원래 이름과 같으면 붙인 이름을 지움
+local function rename(value: string, cx: WindowCx)
+	local id, name = string.match(value, "^(%d+),(.*)$")
+	if not id then return end
+	local names, open = aliases(), {}
+	for _, p in cx.session:panes() do open[string.format("%.0f", p.pane)] = true end
+	for pane in names do
+		if not open[pane] then names[pane] = nil end
+	end
+	name = clip(string.match(string.gsub(name, "%c", " "), "^%s*(.-)%s*$"), 80)
+	local queue = pending()
+	for _, r in collect(cx) do
+		if string.format("%.0f", r.pane) == id then
+			names[id] = if name == "" or name == r.original then nil else { name = name, agent = r.agent }
+			queue[id] = if names[id] and RENAMES[r.agent] then names[id] else nil
+		end
+	end
+	tern.kv.set("names", names)
+	tern.kv.set("pending", queue)
+	send_renames(cx)
+	refresh(cx)
+end
+
 local go: (number?, WindowCx) -> boolean
 
 local function dock(cx: WindowCx)
@@ -522,6 +647,8 @@ local function dock(cx: WindowCx)
 			elseif ev.ev == "order" then
 				reorder(ev.value, ecx)
 				refresh(ecx)
+			elseif ev.ev == "rename" then
+				rename(ev.value, ecx)
 			elseif ev.ev == "fold" then
 				fold(tonumber(ev.value), ecx)
 			elseif ev.ev == "new" then
@@ -638,7 +765,10 @@ end
 -- 이벤트가 없는 일반 셸 CLI와 경과 시간은 주기적으로 갱신함
 local function tick(cx: WindowCx?)
 	tern.timer(2000, tick)
-	if cx then refresh(cx) end
+	if cx then
+		send_renames(cx)
+		refresh(cx)
+	end
 end
 tick(nil)
 

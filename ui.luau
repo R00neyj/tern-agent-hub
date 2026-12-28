@@ -18,7 +18,22 @@ end
 
 local bound: { [string]: string } = {}
 
-local function draw(ui: any, model: any)
+-- 이름을 고치는 중인 pane과 입력한 내용
+local editing: string? = nil
+local draft = ""
+local focused: string? = nil
+local last_model: any = nil
+local draw: (ui: any, model: any) -> ()
+
+local function finish(ui: any, key: string, save: boolean)
+	local id = editing
+	if not id then return end
+	editing = nil
+	if save then ui.send(key, "rename", id .. "," .. draft) end
+	draw(ui, last_model)
+end
+
+draw = function(ui: any, model: any)
 	if model.button then
 		view.render(ui, "", nil, function(root: any)
 			kit.el(root, "toggle", "button", {
@@ -28,7 +43,9 @@ local function draw(ui: any, model: any)
 		end)
 		return
 	end
+	last_model = model
 	local drags: { [string]: string } = {}
+	local field: string? = nil
 	view.render(ui, "", nil, function(root: any)
 		local el = kit.el
 		local groups: { [string]: { any } } = {}
@@ -62,12 +79,37 @@ local function draw(ui: any, model: any)
 					local id = string.format("%.0f", r.pane)
 					local item = el(zone, "p" .. id, "div", { class = "ah-item" })
 					drags[item.key] = s .. ":" .. id
-					local row = el(item, "row", "div", { class = "ah-row", role = "button", on = { click = send("go", id) } })
+					local row = el(item, "row", "div", { class = "ah-row", role = "button", on = if editing == id then {} else { click = function(kui: any, ev: any)
+						-- 연필 버튼을 누른 클릭은 이동으로 처리하지 않음
+						if not string.find(ev.target, "/edit$") and editing ~= id then kui.send(ev.key, "go", id) end
+					end } })
 					local grip = el(row, "g", "span", { class = "ah-grip", title = t("ui.drag") })
 					for i = 1, 6 do el(grip, i, "i", {}) end
 					el(row, "i", "span", { class = "ah-icon", icon = r.icon })
 					local body = el(row, "b", "div", { class = "ah-body" })
-					el(body, "t", "div", { class = "ah-title", text = r.title })
+					if editing == id then
+						field = el(body, "name", "input", {
+							class = "ah-name", value = draft, ["aria-label"] = t("ui.rename"), placeholder = r.original,
+							on = {
+								input = function(_ui: any, ev: any) draft = ev.value end,
+								keydown = function(kui: any, ev: any)
+									if ev.value == "Enter" then finish(kui, ev.key, true) end
+								end,
+								-- 아무것도 안 쓰고 다른 곳을 누르면 그대로 둠
+								blur = function(kui: any, ev: any) finish(kui, ev.key, draft ~= "") end,
+							},
+						}).key
+					else
+						local line = el(body, "t", "div", { class = "ah-line" })
+						el(line, "t", "div", { class = "ah-title", text = r.title, title = r.original })
+						el(line, "edit", "button", {
+							class = "ah-edit", text = "✎", title = t("ui.rename"),
+							on = { click = function(kui: any, _ev: any)
+								editing, draft = id, ""
+								draw(kui, last_model)
+							end },
+						})
+					end
 					el(body, "s", "div", { class = "ah-sub", text = if r.message ~= "" then r.message else t("ui.state." .. s) })
 					el(body, "m", "div", { class = "ah-meta", text = if r.model ~= "" then r.agent .. " · " .. r.model else r.agent })
 					if r.tasks_total > 0 then
@@ -110,6 +152,17 @@ local function draw(ui: any, model: any)
 		if bound[key] ~= payload then ui.drag(key, payload, { axis = "y" }) end
 	end
 	bound = drags
+	if field and field ~= focused then
+		ui.shortcut(field, "escape", "cancel")
+		ui.focus(field)
+	end
+	focused = field
 end
 
-return { mount = draw, update = draw, event = function(ui: any, ev: any) view.event(ui, ev) end }
+return { mount = draw, update = draw, event = function(ui: any, ev: any)
+	if ev.ev == "shortcut" then
+		if ev.value == "cancel" then finish(ui, ev.key, false) end
+		return
+	end
+	view.event(ui, ev)
+end }

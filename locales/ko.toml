@@ -7,6 +7,7 @@ open = "Agent Hub 열기"
 close = "Agent Hub 닫기"
 close_panel = "닫기"
 drag = "끌어서 순서 변경"
+rename = "이름 바꾸기"
 fold = "접기"
 unfold = "펼치기"
 

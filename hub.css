@@ -96,3 +96,11 @@
 .ah-track { display: flex; height: 3px; margin-bottom: 3px; border-radius: 2px; overflow: hidden; background: var(--fill-3); }
 .ah-track i { flex: 1; }
 .ah-track i.on { background: var(--live); }
+
+/* 이름 바꾸기 */
+.ah-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ah-line .ah-title { flex: 0 1 auto; min-width: 0; }
+.ah-edit { display: none; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--t3); font-size: 12px; line-height: 18px; text-align: center; cursor: pointer; }
+.ah-item:hover .ah-edit { display: block; }
+.ah-edit:hover { background: var(--fill-3); color: var(--t1); }
+.ah-name { display: block; width: 100%; box-sizing: border-box; height: 20px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg-2); color: var(--t1); font: inherit; font-weight: 500; }
