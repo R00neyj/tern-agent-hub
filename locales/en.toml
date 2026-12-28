@@ -1,0 +1,42 @@
+[ui]
+agents = "Agents"
+none = "No agents running"
+hint = "Click to jump"
+new = "+ New agent"
+open = "Open Agent Hub"
+close = "Close Agent Hub"
+close_panel = "Close"
+drag = "Drag to reorder"
+fold = "Collapse"
+unfold = "Expand"
+
+[ui.state]
+waiting_input = "Needs you"
+working = "Working"
+done = "Done"
+idle = "Idle"
+exited = "Exited"
+
+[time]
+now = "now"
+min_for = "for {n}m"
+min_ago = "{n}m ago"
+hour_for = "for {n}h"
+hour_ago = "{n}h ago"
+
+[row]
+tab = "Tab {n}"
+parked = "Parked"
+next = "Next: {name}"
+subagent = "Subagent"
+subs = "{n, plural, one {# subagent} other {# subagents}}"
+subs_done = "{n, plural, one {# subagent} other {# subagents}} · {done} done"
+subs_all_done = "{n, plural, one {# subagent} other {# subagents}} · all done"
+
+[cmd]
+side = "Agent Hub: Toggle Side Panel"
+side_desc = "A side panel that stays put while you switch tabs"
+swap = "Agent Hub: Move Side Panel Left/Right"
+pane = "Agent Hub: Open as Pane"
+pane_desc = "Opens the agent list in a pane, or jumps to the one already open"
+failed = "Couldn't open Agent Hub"

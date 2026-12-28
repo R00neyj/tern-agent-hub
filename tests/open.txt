@@ -1,6 +1,6 @@
 ready
 wait 500
-palette "Agent Hub pane"
+palette "Open as Pane"
 key Enter
 wait 1500
 expect-node ".ah-foot"

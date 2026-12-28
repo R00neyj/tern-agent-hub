@@ -11,9 +11,7 @@ local ICONS: { [string]: string } = {
 	gemini = "provider:google", opencode = "provider:opencode",
 }
 local ORDER = { "waiting_input", "working", "done", "idle", "exited" }
-local LABEL: { [string]: string } = {
-	waiting_input = "응답 필요", working = "작업 중", done = "완료", idle = "대기 중", exited = "종료됨",
-}
+local t = tern.i18n.t
 
 type Sub = { name: string, note: string, status: string }
 
@@ -76,10 +74,10 @@ end
 
 local function ago(ms: number, working: boolean): string
 	local m = math.floor(ms / 60000)
-	if m < 1 then return "방금" end
-	local tail = if working then "째" else " 전"
-	if m < 60 then return string.format("%d분%s", m, tail) end
-	return string.format("%d시간%s", m // 60, tail)
+	if m < 1 then return t("time.now") end
+	local tail = if working then "_for" else "_ago"
+	if m < 60 then return t("time.min" .. tail, { n = m }) end
+	return t("time.hour" .. tail, { n = m // 60 })
 end
 
 -- Claude Code가 세션마다 남기는 서브에이전트 정보 파일(이름, 완료 여부)만 읽음. 대화 기록은 읽지 않음
@@ -139,7 +137,7 @@ local function file_subs(best: any): { Sub }
 				local meta = read_json(path)
 				if meta then
 					sub = {
-						name = clip(meta.description or meta.agentType or "서브에이전트", 60),
+						name = clip(meta.description or meta.agentType or t("row.subagent"), 60),
 						note = "",
 						status = if meta.finished then "done" else "running",
 					}
@@ -170,7 +168,7 @@ local function tasks_of(best: any): (number, number, string)
 			end
 		end
 	end
-	if now == "" and next_name ~= "" then now = "다음: " .. next_name end
+	if now == "" and next_name ~= "" then now = t("row.next", { name = next_name }) end
 	return done, total, clip(now, 80)
 end
 
@@ -192,7 +190,7 @@ local function read_checklist(phases: any): Tasks
 			end
 		end
 	end
-	if tasks.now == "" and waiting ~= "" then tasks.now = "다음: " .. waiting end
+	if tasks.now == "" and waiting ~= "" then tasks.now = t("row.next", { name = waiting }) end
 	return tasks
 end
 
@@ -215,7 +213,7 @@ local function chat_info(cx: WindowCx, pane: number): ({ Sub }, Tasks)
 		local p = n.p or {}
 		if p.item == "agent" then
 			table.insert(out, {
-				name = clip(p.ref or text_of(n, "omp.tray.name") or p.aria or "서브에이전트", 60),
+				name = clip(p.ref or text_of(n, "omp.tray.name") or p.aria or t("row.subagent"), 60),
 				note = clip(plain(text_of(n, "omp.tray.doing")), 80),
 				status = p.status or "done",
 			})
@@ -247,7 +245,7 @@ local function collect(cx: WindowCx): { Row }
 	local sessions = cx.session:sessions()
 	for _, s in sessions do
 		for i, tab in s.tabs do
-			place[tab] = if #sessions > 1 then string.format("%s · 탭 %d", s.name, i) else string.format("탭 %d", i)
+			place[tab] = (if #sessions > 1 then s.name .. " · " else "") .. t("row.tab", { n = i })
 		end
 	end
 	local agents: { [number]: AgentBlock } = {}
@@ -274,8 +272,8 @@ local function collect(cx: WindowCx): { Row }
 			if #subs == 0 and session then subs = file_subs(session) end
 			local tasks_done, tasks_total, task_now = chat.done, chat.total, chat.now
 			if session then
-				local d, t, now = tasks_of(session)
-				if t > 0 then tasks_done, tasks_total, task_now = d, t, now end
+				local done, total, now = tasks_of(session)
+				if total > 0 then tasks_done, tasks_total, task_now = done, total, now end
 			end
 			-- 모두 끝난 목록은 지난 작업이므로 표시하지 않음
 			if tasks_done == tasks_total then tasks_done, tasks_total = 0, 0 end
@@ -287,8 +285,7 @@ local function collect(cx: WindowCx): { Row }
 			for _, s in subs do if s.status == "done" then ended += 1 end end
 			local open = folds[p.pane]
 			if open == nil then open = #subs <= AUTO_OPEN end
-			local label = string.format("서브에이전트 %d", #subs)
-			if ended > 0 then label ..= if ended == #subs then " · 모두 완료" else string.format(" · %d개 완료", ended) end
+			local label = t(if ended == 0 then "row.subs" elseif ended == #subs then "row.subs_all_done" else "row.subs_done", { n = #subs, done = ended })
 			table.insert(rows, {
 				subs = tern.json.array(subs),
 				subs_label = label,
@@ -301,7 +298,7 @@ local function collect(cx: WindowCx): { Row }
 				title = clip(if p.title ~= "" then p.title else name, 80),
 				agent = clip(name, 20),
 				model = if a and a.model then a.model else "",
-				place = if p.parked then "치워둠" elseif p.tab then place[p.tab] or "" else "",
+				place = if p.parked then t("row.parked") elseif p.tab then place[p.tab] or "" else "",
 				message = clip(plain(if a then a.last_message else nil), 160),
 				time = ago(tern.now() - seen.at, state == "working"),
 			})
@@ -375,7 +372,7 @@ local function row_view(r: Row): Node
 		ui.node("avatar", { variant = "square", size = "sm", text = r.agent, icon = ICONS[r.agent] }),
 		ui.el("div", { class = "ah-body" }, {
 			ui.el("div", { class = "ah-title", text = r.title }),
-			ui.el("div", { class = "ah-sub", text = if r.message ~= "" then r.message else LABEL[r.state] }),
+			ui.el("div", { class = "ah-sub", text = if r.message ~= "" then r.message else t("ui.state." .. r.state) }),
 			ui.el("div", { class = "ah-meta", text = meta }),
 			if r.tasks_total > 0 then ui.el("div", { class = "ah-prog" }, {
 				track_view(r.tasks_done / r.tasks_total),
@@ -403,10 +400,10 @@ local function build(rows: { Row }): Node
 			table.insert(legend, ui.el("span", { class = "ah-key ah-" .. s }, {
 				ui.el("span", { class = "ah-dot" }),
 				ui.el("b", { text = tostring(#g) }),
-				ui.el("span", { text = LABEL[s] }),
+				ui.el("span", { text = t("ui.state." .. s) }),
 			}))
 			local list = { ui.el("div", { class = "ah-head" }, {
-				ui.el("span", { text = LABEL[s] }), ui.el("span", { text = tostring(#g) }),
+				ui.el("span", { text = t("ui.state." .. s) }), ui.el("span", { text = tostring(#g) }),
 			}) }
 			local items = {}
 			for _, r in g do
@@ -420,18 +417,18 @@ local function build(rows: { Row }): Node
 		end
 	end
 	if #rows == 0 then
-		table.insert(body, ui.el("div", { class = "ah-empty", text = "실행 중인 에이전트 없음" }))
+		table.insert(body, ui.el("div", { class = "ah-empty", text = t("ui.none") }))
 	end
 	return ui.el("div", { class = "ah" }, {
 		ui.el("div", { class = "ah-top" }, {
-			ui.el("span", { text = "에이전트" }), ui.el("span", { class = "ah-total", text = tostring(#rows) }),
+			ui.el("span", { text = t("ui.agents") }), ui.el("span", { class = "ah-total", text = tostring(#rows) }),
 		}),
 		ui.el("div", { class = "ah-bar" }, bar),
 		ui.el("div", { class = "ah-legend" }, legend),
 		ui.el("div", { class = "ah-list" }, body),
 		ui.el("div", { class = "ah-foot" }, {
-			ui.el("span", { text = "클릭하면 해당 위치로 이동" }),
-			ui.el("span", { class = "ah-new", text = "+ 새 에이전트", attrs = { role = "button" }, actions = { click = "new" } }),
+			ui.el("span", { text = t("ui.hint") }),
+			ui.el("span", { class = "ah-new", text = t("ui.new"), attrs = { role = "button" }, actions = { click = "new" } }),
 		}),
 	})
 end
@@ -564,8 +561,8 @@ end
 
 tern.command({
 	id = "side",
-	title = "Agent Hub 사이드 패널 열기/닫기",
-	description = "탭을 옮겨도 그대로 있는 사이드 패널",
+	title = t("cmd.side"),
+	description = t("cmd.side_desc"),
 	icon = "sparkle",
 	keys = { "ctrl+alt+a" },
 	run = toggle,
@@ -573,7 +570,7 @@ tern.command({
 
 tern.command({
 	id = "side-swap",
-	title = "Agent Hub 사이드 패널 왼쪽/오른쪽 전환",
+	title = t("cmd.swap"),
 	icon = "sparkle",
 	run = function(cx)
 		tern.kv.set("side", if side() == "left" then "right" else "left")
@@ -583,8 +580,8 @@ tern.command({
 
 tern.command({
 	id = "open",
-	title = "Agent Hub pane으로 열기",
-	description = "에이전트 모아보기 pane을 열고, 이미 열려 있으면 그쪽으로 이동",
+	title = t("cmd.pane"),
+	description = t("cmd.pane_desc"),
 	icon = "sparkle",
 	run = function(cx)
 		local open = hubs(cx)[1]
@@ -593,7 +590,7 @@ tern.command({
 			return
 		end
 		local _, err = cx.canvas:open({ title = "Agent Hub", view = build(collect(cx)), dir = "right", ratio = 0.32 })
-		if err then cx:toast("error", "Agent Hub를 열지 못함", err) end
+		if err then cx:toast("error", t("cmd.failed"), err) end
 	end,
 })
 

@@ -1,55 +1,62 @@
 # Agent Hub
 
-Tern 터미널에서 모든 세션의 에이전트를 사이드 패널이나 pane 하나에 모아 보는 플러그인
+English | [한국어](README.ko.md)
 
-## 기능
+A [Tern](https://github.com/stencil-hq/tern) plugin that gathers the agents from all your sessions in one side panel or pane
 
-- 응답 필요 / 작업 중 / 완료 / 대기 중 / 종료됨 순서로 묶어서 표시
-- 에이전트별 제목, 마지막 메시지, 모델, 경과 시간, 탭 번호 표시
-- 항목을 클릭하면 해당 pane으로 이동
-- 일반 셸에서 직접 실행한 `claude`, `codex`, `agy`, `omp`, `gemini`, `opencode`도 표시
-- 서브에이전트 목록을 접고 펼 수 있음
-- 에이전트가 할 일 목록을 만들면 `3/7 · 지금 하는 항목`과 진행 막대 표시
-- 카드를 끌어서 같은 상태 안에서 순서 변경
-- 위쪽 막대나 상태 글자에 마우스를 올리면 그 상태의 에이전트만 강조
+<img src="docs/panel-en.png" width="324" alt="Side panel listing five agents grouped as Needs you, Working, Done and Idle, with task progress">
 
-## 설치
+(Sample data)
+
+## Features
+
+- Groups agents by state: Needs you, Working, Done, Idle, Exited
+- Shows each agent's title, last message, model, elapsed time and tab
+- Click an agent to jump to its pane
+- Also lists `claude`, `codex`, `agy`, `omp`, `gemini` and `opencode` started directly in a plain shell
+- Collapsible subagent lists
+- When an agent keeps a task list, shows `3/7 · current item` with a progress bar
+- Drag cards to reorder them within a state
+- Hover the summary bar or a state label to highlight the agents in that state
+- English and Korean, following Tern's language setting
+
+## Install
 
 ```sh
 tern plugin install github.com/R00neyj/tern-agent-hub
 ```
 
-## 사용법
+## Usage
 
-창 위쪽 알림 벨 옆의 별 모양 버튼으로 사이드 패널을 여닫음. 명령 팔레트(`Ctrl+Shift+P`)에서도 실행할 수 있음
+Toggle the side panel with the star button next to the notification bell, or use the command palette (`Ctrl+Shift+P`):
 
-| 명령 | 동작 |
+| Command | What it does |
 |---|---|
-| `Agent Hub 사이드 패널 열기/닫기` | 탭을 옮겨도 그대로 있는 패널. 단축키 `Ctrl+Alt+A` |
-| `Agent Hub 사이드 패널 왼쪽/오른쪽 전환` | 패널 위치 변경 |
-| `Agent Hub pane으로 열기` | pane으로 열기. 이미 열려 있으면 그 pane으로 이동 |
+| `Agent Hub: Toggle Side Panel` | A panel that stays put while you switch tabs. Shortcut: `Ctrl+Alt+A` |
+| `Agent Hub: Move Side Panel Left/Right` | Moves the panel to the other side |
+| `Agent Hub: Open as Pane` | Opens the list in a pane, or jumps to the one already open |
 
-## 읽는 파일
+## Files it reads
 
-Claude Code 정보를 표시하려고 `~/.claude`(또는 `CLAUDE_CONFIG_DIR`)에서 아래 파일을 읽음. 파일을 고치거나 밖으로 보내지 않음
+To show Claude Code details, the plugin reads these files under `~/.claude` (or `CLAUDE_CONFIG_DIR`). It never changes them or sends them anywhere.
 
-- `sessions/*.json`: 세션 이름과 ID
-- `tasks/<세션>/*.json`: 할 일 목록
-- `projects/<프로젝트>/<세션>/subagents/*.meta.json`: 서브에이전트 이름과 완료 여부
+- `sessions/*.json`: session names and IDs
+- `tasks/<session>/*.json`: task lists
+- `projects/<project>/<session>/subagents/*.meta.json`: subagent names and whether they finished
 
-## 참고
+## Notes
 
-- Tern 1.0.5, Windows 11에서 만들었고 다른 환경에서는 확인하지 않음
-- `Ctrl+Alt+A` 단축키와 왼쪽 패널은 동작을 확인하지 못함
-- 상단 버튼, 터미널 폭 조절, 알림 위치는 Tern 내부 CSS 이름에 맞춘 것이라 Tern이 업데이트되면 어긋날 수 있음
-- Tern 채팅의 서브에이전트는 입력창 위 카드를 읽어서 표시함. agy로 확인했음
-- 일반 셸에서 실행한 CLI 중 서브에이전트가 표시되는 것은 Claude Code뿐임
-- 진행률은 끝난 항목 수이고 남은 시간이 아님. Claude Code, omp, agy에서 확인했고 Codex는 확인하지 못함
-- 일반 셸에서 실행한 agy의 할 일 목록은 확인하지 못함
-- Claude Code 세션은 pane 제목에 든 세션 이름으로 찾으므로, 이름이 같은 세션이 여럿이면 가장 최근 것을 표시함
-- 일반 셸에서 실행한 CLI는 모델이 표시되지 않음
+- Built on Tern 1.0.5 and Windows 11; not tested elsewhere
+- The `Ctrl+Alt+A` shortcut and the left-side panel are untested
+- The title bar button, terminal resizing and notification offset rely on Tern's internal CSS names, so a Tern update may break them
+- Subagents of Tern chats are read from the cards above the composer; tested with agy
+- For CLIs started in a plain shell, only Claude Code shows subagents
+- Progress counts finished items; it is not an estimate of time left. Tested with Claude Code, omp and agy, not with Codex
+- Task lists of agy started in a plain shell are untested
+- Claude Code sessions are matched by the session name in the pane title; if several share a name, the most recent one is used
+- CLIs started in a plain shell show no model
 
-## 개발
+## Development
 
 ```sh
 tern plugin link .

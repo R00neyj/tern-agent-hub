@@ -4,9 +4,7 @@
 local kit = tern.kit
 local view = kit.view()
 local ORDER = { "waiting_input", "working", "done", "idle", "exited" }
-local LABEL: { [string]: string } = {
-	waiting_input = "응답 필요", working = "작업 중", done = "완료", idle = "대기 중", exited = "종료됨",
-}
+local t = tern.i18n.t
 
 local function send(name: string, value: string?)
 	return function(ui: any, ev: any) ui.send(ev.key, name, value or "") end
@@ -25,7 +23,7 @@ local function draw(ui: any, model: any)
 		view.render(ui, "", nil, function(root: any)
 			kit.el(root, "toggle", "button", {
 				class = if model.on then "ah-toggle on" else "ah-toggle", icon = "sparkle",
-				title = if model.on then "Agent Hub 닫기" else "Agent Hub 열기", on = { click = send("toggle") },
+				title = if model.on then t("ui.close") else t("ui.open"), on = { click = send("toggle") },
 			})
 		end)
 		return
@@ -40,13 +38,13 @@ local function draw(ui: any, model: any)
 		end
 		local box = el(root, "box", "div", { class = "ah ah-side-panel " .. model.side .. (if model.closing then " closing" else "") })
 		local top = el(box, "top", "div", { class = "ah-top" })
-		el(top, "t", "span", { text = "에이전트 " .. #model.rows })
-		el(top, "x", "button", { class = "ah-x", text = "×", title = "닫기", on = { click = send("close") } })
+		el(top, "t", "span", { text = t("ui.agents") .. " " .. #model.rows })
+		el(top, "x", "button", { class = "ah-x", text = "×", title = t("ui.close_panel"), on = { click = send("close") } })
 		local bar = el(box, "bar", "div", { class = "ah-bar" })
 		local legend = el(box, "legend", "div", { class = "ah-legend" })
 		local list = el(box, "list", "div", { class = "ah-list" })
 		if #model.rows == 0 then
-			el(list, "empty", "div", { class = "ah-empty", text = "실행 중인 에이전트 없음" })
+			el(list, "empty", "div", { class = "ah-empty", text = t("ui.none") })
 		end
 		for _, s in ORDER do
 			local g = groups[s]
@@ -54,10 +52,10 @@ local function draw(ui: any, model: any)
 				for i in g do el(bar, s .. i, "span", { class = "ah-seg ah-" .. s }) end
 				local k = el(legend, s, "span", { class = "ah-key ah-" .. s })
 				el(k, "d", "span", { class = "ah-dot" })
-				el(k, "l", "span", { text = #g .. " " .. LABEL[s] })
+				el(k, "l", "span", { text = #g .. " " .. t("ui.state." .. s) })
 				local sec = el(list, s, "section", { class = "ah-group g-" .. s })
 				local head = el(sec, "h", "div", { class = "ah-head" })
-				el(head, "l", "span", { text = LABEL[s] })
+				el(head, "l", "span", { text = t("ui.state." .. s) })
 				el(head, "n", "span", { text = tostring(#g) })
 				local zone = el(sec, "z", "div", { class = "ah-zone", ["data-drop-accept"] = s .. ":", on = { drop = dropped } })
 				for _, r in g do
@@ -65,12 +63,12 @@ local function draw(ui: any, model: any)
 					local item = el(zone, "p" .. id, "div", { class = "ah-item" })
 					drags[item.key] = s .. ":" .. id
 					local row = el(item, "row", "div", { class = "ah-row", role = "button", on = { click = send("go", id) } })
-					local grip = el(row, "g", "span", { class = "ah-grip", title = "끌어서 순서 변경" })
+					local grip = el(row, "g", "span", { class = "ah-grip", title = t("ui.drag") })
 					for i = 1, 6 do el(grip, i, "i", {}) end
 					el(row, "i", "span", { class = "ah-icon", icon = r.icon })
 					local body = el(row, "b", "div", { class = "ah-body" })
 					el(body, "t", "div", { class = "ah-title", text = r.title })
-					el(body, "s", "div", { class = "ah-sub", text = if r.message ~= "" then r.message else LABEL[s] })
+					el(body, "s", "div", { class = "ah-sub", text = if r.message ~= "" then r.message else t("ui.state." .. s) })
 					el(body, "m", "div", { class = "ah-meta", text = if r.model ~= "" then r.agent .. " · " .. r.model else r.agent })
 					if r.tasks_total > 0 then
 						local prog = el(body, "p", "div", { class = "ah-prog", title = r.task_now })
@@ -87,7 +85,7 @@ local function draw(ui: any, model: any)
 						local subs = el(item, "s", "div", { class = "ah-subs" })
 						local btn = el(subs, "f", "button", {
 							class = if r.open then "ah-fold open" else "ah-fold",
-							title = if r.open then "접기" else "펼치기", on = { click = send("fold", id) },
+							title = if r.open then t("ui.fold") else t("ui.unfold"), on = { click = send("fold", id) },
 						})
 						el(btn, "c", "span", { class = "ah-chev", text = "›" })
 						el(btn, "l", "span", { text = r.subs_label })
@@ -104,8 +102,8 @@ local function draw(ui: any, model: any)
 			end
 		end
 		local foot = el(box, "foot", "div", { class = "ah-foot" })
-		el(foot, "h", "span", { text = "클릭하면 이동" })
-		el(foot, "n", "span", { class = "ah-new", role = "button", text = "+ 새 에이전트", on = { click = send("new") } })
+		el(foot, "h", "span", { text = t("ui.hint") })
+		el(foot, "n", "span", { class = "ah-new", role = "button", text = t("ui.new"), on = { click = send("new") } })
 	end)
 	-- 새로 생긴 카드에만 끌기를 붙임
 	for key, payload in drags do

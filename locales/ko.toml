@@ -1,0 +1,42 @@
+[ui]
+agents = "에이전트"
+none = "실행 중인 에이전트 없음"
+hint = "클릭하면 이동"
+new = "+ 새 에이전트"
+open = "Agent Hub 열기"
+close = "Agent Hub 닫기"
+close_panel = "닫기"
+drag = "끌어서 순서 변경"
+fold = "접기"
+unfold = "펼치기"
+
+[ui.state]
+waiting_input = "응답 필요"
+working = "작업 중"
+done = "완료"
+idle = "대기 중"
+exited = "종료됨"
+
+[time]
+now = "방금"
+min_for = "{n}분째"
+min_ago = "{n}분 전"
+hour_for = "{n}시간째"
+hour_ago = "{n}시간 전"
+
+[row]
+tab = "탭 {n}"
+parked = "치워둠"
+next = "다음: {name}"
+subagent = "서브에이전트"
+subs = "서브에이전트 {n}"
+subs_done = "서브에이전트 {n} · {done}개 완료"
+subs_all_done = "서브에이전트 {n} · 모두 완료"
+
+[cmd]
+side = "Agent Hub 사이드 패널 열기/닫기"
+side_desc = "탭을 옮겨도 그대로 있는 사이드 패널"
+swap = "Agent Hub 사이드 패널 왼쪽/오른쪽 전환"
+pane = "Agent Hub pane으로 열기"
+pane_desc = "에이전트 모아보기 pane을 열고, 이미 열려 있으면 그쪽으로 이동"
+failed = "Agent Hub를 열지 못함"
