@@ -1,7 +1,10 @@
 schema = 1
 id = "agent-hub"
 name = "Agent Hub"
-version = "0.2.0"
-description = "모든 세션의 에이전트를 pane 하나에 모아 보여줌"
+version = "0.3.0"
+description = "모든 세션의 에이전트를 사이드 패널이나 pane 하나에 모아 보여줌"
 window = "window.luau"
 styles = ["hub.css"]
+
+[ui.main]
+entry = "ui.luau"

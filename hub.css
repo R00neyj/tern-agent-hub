@@ -1,15 +1,18 @@
 .ah { display: flex; flex-direction: column; font-family: var(--sans); font-size: 13px; line-height: 18px; color: var(--t1); }
 .ah-top { display: flex; justify-content: space-between; font-weight: 600; padding: 2px 8px 8px; }
 .ah-total { color: var(--t3); font-weight: 400; }
-.ah-bar { display: flex; gap: 3px; padding: 0 8px; }
-.ah-seg { flex: 1; height: 4px; border-radius: 2px; background: var(--t4); }
-.ah-seg.ah-waiting_input, .ah-waiting_input .ah-dot { background: var(--warn); }
-.ah-seg.ah-working, .ah-working .ah-dot { background: var(--live); }
-.ah-seg.ah-done, .ah-done .ah-dot { background: var(--ok); }
+.ah-bar { display: flex; padding: 0 8px; margin: -5px 0; }
+/* 막대는 4px로 보이지만 위아래 5px까지 마우스가 잡힘 */
+.ah-seg { flex: 1; height: 14px; padding: 5px 0; box-sizing: border-box; }
+.ah-seg::before { content: ""; display: block; height: 4px; border-radius: 2px; background: var(--t4); }
+.ah-seg + .ah-seg { margin-left: 3px; }
+.ah-seg.ah-waiting_input::before, .ah-waiting_input .ah-dot { background: var(--warn); }
+.ah-seg.ah-working::before, .ah-working .ah-dot { background: var(--live); }
+.ah-seg.ah-done::before, .ah-done .ah-dot { background: var(--ok); }
 .ah-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 8px 10px; font-size: 12px; color: var(--t2); }
 .ah-key { display: inline-flex; align-items: center; gap: 5px; }
 .ah-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--t4); }
-.ah-group { border-top: 1px solid var(--l1); padding: 6px 0; }
+.ah-group { border-top: 1px solid var(--l1); padding: 6px 0; transition: opacity 0.15s; }
 .ah-head { display: flex; justify-content: space-between; padding: 2px 8px 4px; font-size: 12px; color: var(--t3); }
 .ah-row { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: var(--r-ctl); }
 .ah-row:hover { background: var(--fill-2); }
@@ -22,3 +25,74 @@
 .ah-empty { padding: 24px 8px; text-align: center; color: var(--t3); border-top: 1px solid var(--l1); }
 .ah-foot { display: flex; justify-content: space-between; border-top: 1px solid var(--l1); padding: 9px 8px; font-size: 12px; color: var(--t3); }
 .ah-new { color: var(--t1); }
+
+/* 사이드 패널 */
+.ah-side-panel { position: fixed; top: 40px; bottom: 36px; width: 300px; padding: 8px 6px 0; }
+.ah-side-panel.right { right: 0; }
+.ah-side-panel.left { left: 0; }
+.ah-side-panel .ah-list { flex: 1; min-height: 0; overflow-y: auto; }
+.ah-x { border: 0; background: transparent; color: var(--t3); font-size: 15px; line-height: 18px; padding: 0 4px; }
+.ah-x:hover { color: var(--t1); }
+.ah-icon { width: 20px; height: 20px; flex-shrink: 0; align-self: center; }
+.ah-icon svg { width: 20px; height: 20px; }
+
+/* 서브에이전트 */
+.ah-subs { margin: 0 8px 0 16px; padding-bottom: 6px; font-size: 12px; line-height: 20px; }
+.ah-fold { cursor: pointer; display: flex; align-items: center; gap: 6px; width: 100%; padding: 1px 4px; margin-left: -4px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--t3); font: inherit; text-align: left; }
+.ah-fold:hover { background: var(--fill-2); color: var(--t1); }
+.ah-chev { width: 10px; text-align: center; font-size: 15px; line-height: 18px; transition: transform 0.18s ease-out; }
+.ah-fold.open .ah-chev { transform: rotate(90deg); }
+.ah-sub-list { max-height: 200px; overflow-y: auto; }
+.ah-sub-run { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--t3); }
+.ah-sub-run .ah-dot { flex-shrink: 0; margin: 0 2px; background: var(--t4); }
+.ah-sub-run .ah-title { flex: 1; min-width: 0; font-weight: 400; }
+.ah-sub-run.running, .ah-sub-run.pending { color: var(--t2); }
+.ah-sub-run.running .ah-dot, .ah-sub-run.pending .ah-dot { background: var(--live); }
+.ah-sub-run.failed .ah-dot, .ah-sub-run.aborted .ah-dot { background: var(--bad); }
+
+/* 순서 변경 */
+.ah-item { position: relative; border-radius: var(--r-ctl); }
+.ah-row { position: relative; padding-left: 16px; }
+.ah-grip { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); display: grid; grid-template-columns: 2px 2px; gap: 3px; opacity: 0; cursor: pointer; }
+.ah-grip i { width: 2px; height: 2px; border-radius: 50%; background: var(--t2); }
+.ah-item:hover { background: var(--fill-2); }
+.ah-item > .ah-row:hover { background: transparent; }
+.ah-item:hover .ah-grip, .ah-item.dragging .ah-grip { opacity: 1; }
+.ah-item.dragging { z-index: 2; transform: translateY(var(--drag-y, 0)); background: var(--bg-3); box-shadow: 0 4px 14px rgb(0 0 0 / 30%); }
+.ah-item.drop-before::before, .ah-zone.drop-end::after { content: ""; display: block; height: 2px; border-radius: 1px; background: var(--accent); }
+
+/* 여닫힘 전환 */
+.ah-sub-wrap { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.18s ease-out, opacity 0.18s ease-out, visibility 0.18s; }
+.ah-sub-wrap.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+.ah-sub-clip { min-height: 0; overflow: hidden; }
+.ah-side-panel.right { --ah-off: 100%; animation: ah-in-right 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+.ah-side-panel.left { --ah-off: -100%; animation: ah-in-left 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+.ah-side-panel.closing { animation: none; transform: translateX(var(--ah-off)); transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1); pointer-events: none; }
+@keyframes ah-in-right { from { transform: translateX(100%); } }
+@keyframes ah-in-left { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .ah-side-panel, .ah-side-panel.closing { animation: none !important; transition: none; } .ah-sub-wrap, .ah-chev { transition: none; } }
+
+/* 상단 여닫기 버튼: 알림 벨 오른쪽에 자리를 만들어 고정함 */
+#tn-ib-badge-bar { margin-right: 32px; }
+.ah-toggle { position: fixed; top: 6px; right: 12px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--t2); -webkit-app-region: no-drag; }
+.csd .ah-toggle { right: 112px; }
+.ah-toggle svg { width: 15px; height: 15px; }
+.ah-toggle:hover, .ah-toggle.on { background: var(--fill-2); color: var(--t1); }
+
+/* 위쪽 막대나 상태 글자에 올리면 그 상태의 에이전트만 또렷하게 보임 */
+.ah:has(.ah-bar .ah-waiting_input:hover, .ah-legend .ah-waiting_input:hover) .ah-group:not(.g-waiting_input) { opacity: 0.3; }
+.ah:has(.ah-bar .ah-waiting_input:hover, .ah-legend .ah-waiting_input:hover) .g-waiting_input .ah-item { background: var(--fill-2); }
+.ah:has(.ah-bar .ah-working:hover, .ah-legend .ah-working:hover) .ah-group:not(.g-working) { opacity: 0.3; }
+.ah:has(.ah-bar .ah-working:hover, .ah-legend .ah-working:hover) .g-working .ah-item { background: var(--fill-2); }
+.ah:has(.ah-bar .ah-done:hover, .ah-legend .ah-done:hover) .ah-group:not(.g-done) { opacity: 0.3; }
+.ah:has(.ah-bar .ah-done:hover, .ah-legend .ah-done:hover) .g-done .ah-item { background: var(--fill-2); }
+.ah:has(.ah-bar .ah-idle:hover, .ah-legend .ah-idle:hover) .ah-group:not(.g-idle) { opacity: 0.3; }
+.ah:has(.ah-bar .ah-idle:hover, .ah-legend .ah-idle:hover) .g-idle .ah-item { background: var(--fill-2); }
+.ah:has(.ah-bar .ah-exited:hover, .ah-legend .ah-exited:hover) .ah-group:not(.g-exited) { opacity: 0.3; }
+.ah:has(.ah-bar .ah-exited:hover, .ah-legend .ah-exited:hover) .g-exited .ah-item { background: var(--fill-2); }
+
+/* 할 일 진행률 */
+.ah-prog { margin-top: 4px; }
+.ah-track { display: flex; height: 3px; margin-bottom: 3px; border-radius: 2px; overflow: hidden; background: var(--fill-3); }
+.ah-track i { flex: 1; }
+.ah-track i.on { background: var(--live); }

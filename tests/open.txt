@@ -1,7 +1,11 @@
 ready
-wait 300
-palette "Agent Hub"
+wait 500
+palette "Agent Hub pane"
 key Enter
 wait 1500
-hover ".ah-foot"
+expect-node ".ah-foot"
 shot opened
+click ".ah-toggle"
+wait 900
+expect-node ".ah-side-panel"
+shot side
