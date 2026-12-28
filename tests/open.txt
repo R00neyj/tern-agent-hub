@@ -1,0 +1,7 @@
+ready
+wait 300
+palette "Agent Hub"
+key Enter
+wait 1500
+hover ".ah-foot"
+shot opened
