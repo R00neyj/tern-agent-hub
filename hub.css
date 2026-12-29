@@ -70,6 +70,7 @@
 
 /* 순서 변경 */
 .ah-item { position: relative; border-radius: var(--r-ctl); }
+.ah-item + .ah-item { margin-top: 4px; }
 .ah-item.focused { background: var(--fill-2); }
 .ah-row { position: relative; padding-left: 16px; }
 .ah-grip { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); display: grid; grid-template-columns: 2px 2px; gap: 3px; opacity: 0; cursor: pointer; }
