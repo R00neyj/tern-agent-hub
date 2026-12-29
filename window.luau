@@ -10,6 +10,10 @@ local ICONS: { [string]: string } = {
 	agy = "provider:google-antigravity", antigravity = "provider:google-antigravity",
 	gemini = "provider:google", opencode = "provider:opencode",
 }
+-- "claude-p"처럼 프로필을 붙인 이름은 앞부분으로 찾음
+local function icon_of(agent: string): string?
+	return ICONS[agent] or ICONS[string.match(agent, "^(%a+)[-_]") or ""]
+end
 local ORDER = { "waiting_input", "working", "done", "idle", "exited" }
 local t = tern.i18n.t
 
@@ -18,7 +22,7 @@ type Sub = { name: string, note: string, status: string }
 type Row = {
 	pane: number, focused: boolean, state: string, title: string, original: string, agent: string, model: string,
 	place: string, message: string, time: string,
-	subs: { Sub }, subs_label: string, open: boolean,
+	subs: { Sub }, subs_label: string, foldable: boolean, open: boolean,
 	tasks_done: number, tasks_total: number, task_now: string,
 }
 
@@ -65,6 +69,33 @@ local function plain(s: string?): string
 	return (string.gsub(string.gsub(text, "`+", ""), "^%s+", ""))
 end
 
+-- 답변 끝에 붙는 "·" 줄과 그 아래 소요 시간, 토큰 수 줄을 뺌
+local function without_stats(s: string?): string
+	local text = string.gsub("\n" .. (s or ""), "\n%s*·%s*\n[^\n]*%s*$", "")
+	return (string.gsub(text, "^%s+", ""))
+end
+
+-- 마지막 답변이 통계뿐이면(/rename 같은 명령) 그 앞의 실제 답변을 찾음
+local replies: { [number]: { raw: string, text: string } } = {}
+local function reply_of(cx: WindowCx, a: AgentBlock): string
+	local raw = a.last_message or ""
+	local text = without_stats(raw)
+	if text ~= "" or raw == "" then return text end
+	local known = replies[a.pane]
+	if known and known.raw == raw then return known.text end
+	local ok, messages = pcall(function() return (cx.agents :: any):transcript(a.pane, { last = 10 }) end)
+	if ok and type(messages) == "table" then
+		for i = #messages, 1, -1 do
+			if messages[i].role == "assistant" then
+				text = without_stats(messages[i].text)
+				if text ~= "" then break end
+			end
+		end
+	end
+	replies[a.pane] = { raw = raw, text = text }
+	return text
+end
+
 local function cli_of(line: string): string?
 	local first = string.match(line, "^%s*(%S+)") or ""
 	local name = string.lower(string.match(first, "([^/\\]+)$") or first)
@@ -95,7 +126,7 @@ end
 local CLAUDE = tern.getenv("CLAUDE_CONFIG_DIR")
 	or ((tern.getenv("USERPROFILE") or tern.getenv("HOME") or "") .. "/.claude")
 local finished: { [string]: Sub } = {}
--- 사용자가 직접 접거나 편 상태. 없으면 AUTO_OPEN개 이하일 때만 펼침
+-- 사용자가 직접 접거나 편 상태. AUTO_OPEN개 이하면 제목 줄 없이 늘 펼침
 local folds: { [number]: boolean } = {}
 local AUTO_OPEN = 4
 
@@ -272,6 +303,31 @@ local function unfinished(subs: { Sub }): ({ Sub }, string)
 	return shown, t(if ended == 0 then "row.subs" else "row.subs_done", { n = #subs, done = ended })
 end
 
+-- 셸에서 실행한 Codex: 화면 아래쪽에서 마지막 답변, 모델, 승인 대기 여부를 읽음
+type Screen = { message: string, model: string, asking: boolean }
+local function codex_screen(cx: WindowCx, pane: number): Screen
+	local out: Screen = { message = "", model = "", asking = false }
+	local ok, read = pcall(function() return (cx.session :: any):read(pane, { lines = 60 }) end)
+	local lines = if ok and type(read) == "table" then read.lines else nil
+	if type(lines) ~= "table" then return out end
+	local first: number? = nil
+	for i = #lines, 1, -1 do
+		local line = lines[i]
+		if out.model == "" then out.model = clip(string.match(line, "^%s*(%S.-) · Context %d") or "", 40) end
+		if i > #lines - 15 and string.find(string.lower(line), "enter to confirm", 1, true) then out.asking = true end
+		if not first and string.find(line, "^• ") and not string.find(line, "^• Working") then first = i end
+	end
+	if not first then return out end
+	local parts = { (string.gsub(lines[first], "^• ", "")) }
+	for i = first + 1, #lines do
+		-- 답변의 이어지는 줄은 두 칸 들여 씀
+		if string.find(lines[i], "^%S") or string.find(lines[i], "^%s*Worked for ") or string.find(lines[i], " · Context %d") then break end
+		table.insert(parts, lines[i])
+	end
+	out.message = table.concat(parts, "\n")
+	return out
+end
+
 local function collect(cx: WindowCx): { Row }
 	local claude = claude_sessions()
 	local place: { [number]: string } = {}
@@ -291,6 +347,8 @@ local function collect(cx: WindowCx): { Row }
 		local cli = if a then nil else cli_of(line)
 		if a or cli then
 			local state: string = if a then a.state elseif p.busy then "working" else "idle"
+			local screen = if cli == "codex" then codex_screen(cx, p.pane) else nil
+			if screen and screen.asking then state = "waiting_input" end
 			if state == "idle" and p.alert then state = "done" end
 			local seen = since[p.pane]
 			if seen == nil or seen.state ~= state then
@@ -318,8 +376,8 @@ local function collect(cx: WindowCx): { Row }
 			-- 모두 끝난 목록은 지난 작업이므로 표시하지 않음
 			if tasks_done == tasks_total then tasks_done, tasks_total = 0, 0 end
 			local shown, label = unfinished(subs)
-			local open = folds[p.pane]
-			if open == nil then open = #shown <= AUTO_OPEN end
+			local foldable = #shown > AUTO_OPEN
+			local open = not foldable or folds[p.pane] == true
 			-- 복원된 채팅은 제목이 정해지기 전까지 실행 명령이 제목으로 옴
 			local titled = p.title ~= "" and p.title ~= line
 			local original = clip(if titled then p.title elseif session then session.name else name, 80)
@@ -336,6 +394,7 @@ local function collect(cx: WindowCx): { Row }
 				tasks_done = tasks_done,
 				tasks_total = tasks_total,
 				task_now = task_now,
+				foldable = foldable,
 				open = open,
 				pane = p.pane,
 				focused = p.focused == true,
@@ -343,15 +402,15 @@ local function collect(cx: WindowCx): { Row }
 				title = if alias and alias.agent == name then alias.name else original,
 				original = original,
 				agent = clip(name, 20),
-				model = if a and a.model then a.model else "",
+				model = if a and a.model then a.model elseif screen then screen.model else "",
 				place = if p.parked then t("row.parked") elseif p.tab then place[p.tab] or "" else "",
-				message = clip(plain(if a then a.last_message else nil), 160),
+				message = clip(plain(if a then reply_of(cx, a) elseif screen then screen.message else nil), 100),
 				time = ago(tern.now() - seen.at, state == "working"),
 			})
 		end
 	end
 	for pane in since do
-		if not alive[pane] then since[pane], folds[pane], changed = nil, nil, true end
+		if not alive[pane] then since[pane], folds[pane], replies[pane], changed = nil, nil, nil, true end
 	end
 	if changed then save_since() end
 	-- 끌어서 정한 순서를 앞에 두고, 새로 생긴 에이전트는 뒤에 붙임
@@ -382,10 +441,11 @@ end
 
 local function subs_view(r: Row): Node?
 	if #r.subs == 0 then return nil end
-	local lines = { ui.el("div", {
+	local lines = {}
+	if r.foldable then table.insert(lines, ui.el("div", {
 		class = "ah-fold" .. (if r.open then " open" else ""),
 		attrs = { role = "button" }, actions = { click = string.format("fold=%.0f", r.pane) },
-	}, { ui.el("span", { class = "ah-chev", text = "›" }), ui.el("span", { text = r.subs_label }) }) }
+	}, { ui.el("span", { class = "ah-chev", text = "›" }), ui.el("span", { text = r.subs_label }) })) end
 	do
 		local list = {}
 		for _, s in r.subs do
@@ -412,10 +472,10 @@ local function row_view(r: Row): Node
 	if r.model ~= "" then meta ..= " · " .. r.model end
 	local id = string.format("%.0f", r.pane)
 	return ui.el("div", {
-		class = "ah-row", attrs = { role = "button" }, actions = { click = "go=" .. id },
+		class = "ah-row", title = if r.message ~= "" then r.message else nil, attrs = { role = "button" }, actions = { click = "go=" .. id },
 	}, {
 		ui.el("span", { class = "ah-grip" }, { ui.el("i"), ui.el("i"), ui.el("i"), ui.el("i"), ui.el("i"), ui.el("i") }),
-		ui.node("avatar", { variant = "square", size = "sm", text = r.agent, icon = ICONS[r.agent] }),
+		ui.node("avatar", { variant = "square", size = "sm", text = r.agent, icon = icon_of(r.agent) }),
 		ui.el("div", { class = "ah-body" }, {
 			ui.el("div", { class = "ah-title", text = r.title }),
 			ui.el("div", { class = "ah-sub", text = if r.message ~= "" then r.message else t("ui.state." .. r.state) }),
@@ -499,7 +559,7 @@ end
 local function side_model(cx: WindowCx): any
 	local rows = collect(cx)
 	for _, r in rows do
-		(r :: any).icon = string.gsub(ICONS[r.agent] or "sparkle", ":", "-")
+		(r :: any).icon = string.gsub(icon_of(r.agent) or "sparkle", ":", "-")
 	end
 	return { rows = tern.json.array(rows), side = side() }
 end

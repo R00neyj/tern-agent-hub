@@ -8,6 +8,7 @@ close = "Close Agent Hub"
 close_panel = "Close"
 drag = "Drag to reorder"
 rename = "Rename"
+cancel = "Cancel"
 fold = "Collapse"
 unfold = "Expand"
 

@@ -14,9 +14,11 @@ A [Tern](https://github.com/stencil-hq/tern) plugin that gathers the agents from
 - A finished agent stays in `Done · unseen` until you look at its pane, then moves to `Idle`
 - Shows each agent's title, last message, model, elapsed time and tab
 - Click an agent to jump to its pane
+- Hover an agent to preview more of its last message
 - Highlights the card of the focused pane
+- Cards keep their places while the pointer is over the side panel, and regroup once it leaves
 - Also lists `claude`, `codex`, `agy`, `omp`, `gemini` and `opencode` started directly in a plain shell
-- Lists running and failed subagents; finished ones only count in the heading, and the list hides once all are done. Collapsible
+- Lists running and failed subagents; finished ones drop off. Five or more collapse under a heading with the finished count
 - When an agent keeps a task list, shows `3/7 · current item` with a progress bar
 - Rename an agent with the pencil button. For Claude Code and omp the session is renamed too, by sending `/rename` once the agent is idle and its input is empty; for other agents only the name in the list changes
 - Drag cards to reorder them within a state
@@ -57,7 +59,7 @@ To show Claude Code details, the plugin reads these files under `~/.claude` (or 
 - Progress counts finished items; it is not an estimate of time left. Tested with Claude Code, omp and agy, not with Codex
 - Task lists of agy started in a plain shell are untested
 - Claude Code sessions are matched by the session name in the pane title; if several share a name, the most recent one is used
-- CLIs started in a plain shell show no model
+- CLIs started in a plain shell show no model or last message, except Codex, whose visible screen text is read for them
 
 ## Development
 
