@@ -282,6 +282,15 @@ draw = function(ui: any, model: any)
 		local bar = el(box, "bar", "div", { class = "ah-bar" })
 		local legend = el(box, "legend", "div", { class = "ah-legend" })
 		local list = el(box, "list", "div", { class = "ah-list" })
+		for _, h in model.hubs do
+			local id = string.format("%.0f", h.pane)
+			local hub = el(list, "hub" .. id, "div", {
+				class = if h.focused then "ah-hub focused" else "ah-hub", role = "button", on = { click = send("go", id) },
+			})
+			el(hub, "i", "span", { class = "ah-icon", icon = "sparkle" })
+			el(hub, "t", "span", { class = "ah-title", text = "Agent Hub" })
+			el(hub, "p", "span", { class = "ah-place", text = h.place })
+		end
 		-- 카드가 그룹을 옮겨도 같은 노드로 남아야 미끄러지듯 이동하므로 한 목록에 둠
 		local zone = el(list, "z", "div", { class = "ah-zone", on = { drop = dropped } })
 		if #shown == 0 then
@@ -349,7 +358,12 @@ draw = function(ui: any, model: any)
 							end },
 						})
 					end
-					el(body, "s", "div", { class = "ah-sub", text = if r.message ~= "" then r.message else t("ui.state." .. r.state) })
+					-- 지금 쓰는 도구가 있으면 메시지 대신 보여줌. 메시지는 미리보기로 볼 수 있음
+					local doing = r.state == "working" and r.activity ~= ""
+					el(body, "s", "div", {
+						class = if doing then "ah-sub ah-doing" else "ah-sub",
+						text = if doing then r.activity elseif r.message ~= "" then r.message else t("ui.state." .. r.state),
+					})
 					el(body, "m", "div", { class = "ah-meta", text = if r.model ~= "" then r.agent .. " · " .. r.model else r.agent })
 					if r.tasks_total > 0 then
 						local prog = el(body, "p", "div", { class = "ah-prog", title = r.task_now })
@@ -366,10 +380,13 @@ draw = function(ui: any, model: any)
 					el(right, "p", "div", { text = r.place })
 					local tip = tips[id]
 					if r.message ~= "" and editing ~= id and tip then
-						kit.tooltip(item, "tip", row, r.message, {
+						-- text 안의 줄바꿈은 그려지지 않으므로 둘째 줄부터 따로 넣음
+						local lines = string.split(r.preview, "\n")
+						local box = kit.tooltip(item, "tip", row, lines[1], {
 							side = if model.side == "left" then "right" else "left", gap = 10, open = true,
 							class = "ah-tip " .. model.side .. " " .. tip.phase .. (if r.tasks_total > 0 then " tall" else ""),
 						})
+						for i = 2, #lines do el(box, "l" .. i, "div", { class = "tt-lbl", text = lines[i] }) end
 					end
 					if #r.lines > 0 then
 						local subs = el(item, "s", "div", { class = if r.closing then "ah-subs closing" else "ah-subs" })
@@ -396,6 +413,7 @@ draw = function(ui: any, model: any)
 		end
 		local foot = el(box, "foot", "div", { class = "ah-foot" })
 		el(foot, "h", "span", { text = t("ui.hint") })
+		el(foot, "p", "span", { class = "ah-new", role = "button", text = t("ui.pane"), title = t("cmd.pane_desc"), on = { click = send("pane") } })
 		el(foot, "n", "span", { class = "ah-new", role = "button", text = t("ui.new"), on = { click = send("new") } })
 	end)
 	local glides: { [string]: boolean } = {}

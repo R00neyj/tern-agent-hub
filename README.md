@@ -15,12 +15,16 @@ A [Tern](https://github.com/stencil-hq/tern) plugin that gathers the agents from
 - Shows each agent's title, last message, model, elapsed time and tab
 - Click an agent to jump to its pane
 - Hover an agent to preview more of its last message
+- While an agent works, shows the tool in use, such as a shell command, in place of the last message
+- As a pane, each state shows what matters: several lines of the reply for agents that need you or are done, your request and the tool in use for working ones, a single line for the rest. Hover a card for the model and more of the reply, with its formatting
+- A hub opened as a pane is listed at the top of the side panel
 - Highlights the card of the focused pane
 - Cards keep their places while the pointer is over the side panel, and regroup once it leaves
 - Also lists `claude`, `codex`, `agy`, `omp`, `gemini` and `opencode` started directly in a plain shell
 - Lists running and failed subagents; finished ones drop off. Five or more collapse under a heading with the finished count
 - When an agent keeps a task list, shows `3/7 · current item` with a progress bar
-- Rename an agent with the pencil button. For Claude Code and omp the session is renamed too, by sending `/rename` once the agent is idle and its input is empty; for other agents only the name in the list changes
+- Rename an agent with the pencil button, in the side panel or the pane. For Claude Code and omp the session is renamed too, by sending `/rename` once the agent is idle and its input is empty; for other agents only the name in the list changes
+- Lists the most recently finished agents first under `Idle`
 - Drag cards to reorder them within a state
 - Hover the summary bar or a state label to highlight the agents in that state
 - English and Korean, following Tern's language setting
@@ -39,7 +43,14 @@ Toggle the side panel with the star button next to the notification bell, or use
 |---|---|
 | `Agent Hub: Toggle Side Panel` | A panel that stays put while you switch tabs. Shortcut: `Ctrl+Alt+A` |
 | `Agent Hub: Move Side Panel Left/Right` | Moves the panel to the other side |
-| `Agent Hub: Open as Pane` | Opens the list in a pane, or jumps to the one already open |
+| `Agent Hub: Open as Pane` | Opens the list in a pane, or jumps to the one already open. Also at the bottom of the side panel |
+
+From a shell inside Tern, such as PowerShell:
+
+```sh
+tern ctl plugins run plugin.agent-hub.open   # pane
+tern ctl plugins run plugin.agent-hub.side   # side panel
+```
 
 ## Files it reads
 

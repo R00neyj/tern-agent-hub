@@ -21,7 +21,7 @@ type Sub = { name: string, note: string, status: string }
 
 type Row = {
 	pane: number, focused: boolean, state: string, title: string, original: string, agent: string, model: string,
-	place: string, message: string, time: string,
+	place: string, message: string, preview: string, activity: string, time: string,
 	subs: { Sub }, subs_label: string, foldable: boolean, open: boolean,
 	tasks_done: number, tasks_total: number, task_now: string,
 }
@@ -36,14 +36,16 @@ local last_model: any = nil
 local CLOSE_MS = 550
 -- hub.css의 패널 전환과 시간, 속도가 같아야 터미널과 패널이 붙어서 움직임
 local SLIDE = "transition: margin 0.5s cubic-bezier(0.4, 0, 0.2, 1) !important;"
-local since: { [number]: { state: string, at: number } } = {}
+-- sort는 대기 중인 카드를 끌어 옮겼을 때 at 대신 쓰는 정렬 값. 상태가 바뀌면 없어짐
+type Since = { state: string, at: number, sort: number? }
+local since: { [number]: Since } = {}
 -- 다시 불러와도 경과 시간이 이어지도록 상태가 바뀔 때마다 저장함
 do
 	local saved: any = tern.kv.get("since")
 	if type(saved) == "table" then
 		for id, v in saved do
 			local pane = tonumber(id)
-			if pane and type(v) == "table" and v.state and v.at then since[pane] = { state = v.state, at = v.at } end
+			if pane and type(v) == "table" and v.state and v.at then since[pane] = { state = v.state, at = v.at, sort = v.sort } end
 		end
 	end
 end
@@ -53,8 +55,7 @@ local function save_since()
 	tern.kv.set("since", out)
 end
 
-local function clip(s: string?, n: number): string
-	local text = string.gsub(s or "", "%s+", " ")
+local function cut(text: string, n: number): string
 	local len = utf8.len(text)
 	if len and len > n then
 		return string.sub(text, 1, (utf8.offset(text, n + 1) :: number) - 1) .. "…"
@@ -62,11 +63,116 @@ local function clip(s: string?, n: number): string
 	return text
 end
 
+local function clip(s: string?, n: number): string
+	return cut((string.gsub(s or "", "%s+", " ")), n)
+end
+
+-- 표의 가로줄(|---|---| 또는 ├──┼──┤)인지
+local function is_rule(line: string): boolean
+	if string.find(line, "^%s*|[%s|:%-]*$") then return true end
+	for _, mark in { "┌", "├", "└", "╭", "╰", "╞", "╘", "╒" } do
+		if string.find(line, "^%s*" .. mark) and not string.find(line, "%w") then return true end
+	end
+	return false
+end
+
+-- "| 가 | 나 |" 또는 "│ 가 │ 나 │"의 칸. 표의 줄이 아니면 nil
+local function cells_of(line: string): { string }?
+	local inner = string.match(line, "^%s*│(.*)$")
+	local bar = if inner then "│" else "|"
+	inner = inner or string.match(line, "^%s*|(.*)$")
+	if not inner then return nil end
+	local cells = string.split(inner, bar)
+	for i, cell in cells do cells[i] = string.match(cell, "^%s*(.-)%s*$") or "" end
+	if #cells > 1 and cells[#cells] == "" then table.remove(cells) end
+	return cells
+end
+
+-- 표를 그릴 수 없는 곳에서는 선을 빼고 칸을 "가 · 나"로 이음
+local function without_tables(s: string): string
+	local out = {}
+	for _, line in string.split(s, "\n") do
+		local cells = cells_of(line)
+		if is_rule(line) then continue end
+		if cells then
+			local filled = {}
+			for _, cell in cells do
+				if cell ~= "" then table.insert(filled, cell) end
+			end
+			line = table.concat(filled, " · ")
+		end
+		table.insert(out, line)
+	end
+	return table.concat(out, "\n")
+end
+
+-- 화면에서 읽은 선 글자 묶음을 Markdown 표로 바꿈. 표가 아니면 모양이 유지되도록 코드 블록으로 감쌈
+local function redraw(block: { string }): string
+	local rules, wide, divided = 0, 0, false
+	for _, line in block do
+		local cells = cells_of(line)
+		if is_rule(line) then rules += 1 elseif cells then wide = math.max(wide, #cells) else wide = -math.huge end
+		-- 상자 그림에는 없고 표에만 있는 교차점
+		if string.find(line, "┼", 1, true) or string.find(line, "╪", 1, true) then divided = true end
+	end
+	if not divided or wide < 2 then return "```\n" .. table.concat(block, "\n") .. "\n```" end
+	-- 줄마다 가로줄이 있는 표(위, 제목 아래, 끝을 빼고도 있음)는 가로줄 사이의 여러 줄이 한 행임
+	local joined, rows, fresh = rules > 3, {}, true
+	for _, line in block do
+		local cells = cells_of(line)
+		if is_rule(line) then
+			fresh = true
+		elseif cells then
+			if fresh or not joined then
+				table.insert(rows, table.create(wide, ""))
+				fresh = false
+			end
+			local row = rows[#rows]
+			for i, cell in cells do
+				if cell ~= "" then row[i] = (if row[i] == "" then "" else row[i] .. " ") .. string.gsub(cell, "|", "\\|") end
+			end
+		end
+	end
+	local out = {}
+	for i, row in rows do
+		table.insert(out, "| " .. table.concat(row, " | ") .. " |")
+		if i == 1 then table.insert(out, "|" .. string.rep("---|", wide)) end
+	end
+	return table.concat(out, "\n")
+end
+
+local function with_drawings(s: string): string
+	local out, block, fenced = {}, {}, false
+	local function flush()
+		if #block > 0 then table.insert(out, "\n" .. redraw(block) .. "\n") end
+		block = {}
+	end
+	for _, line in string.split(s, "\n") do
+		if string.find(line, "^%s*```") then fenced = not fenced end
+		-- 선 글자(U+2500~U+257F)는 모두 E2 94 또는 E2 95로 시작함
+		if not fenced and string.find(line, "\226[\148\149]") then
+			table.insert(block, line)
+		else
+			flush()
+			table.insert(out, line)
+		end
+	end
+	flush()
+	return table.concat(out, "\n")
+end
+
 -- 목록 한 줄에 보이도록 Markdown 기호를 뺌
 local function plain(s: string?): string
-	local text = string.gsub("\n" .. (s or ""), "\n%s*#+%s+", "\n")
+	local text = string.gsub("\n" .. without_tables(s or ""), "\n%s*#+%s+", "\n")
 	text = string.gsub(text, "%*%*", "")
 	return (string.gsub(string.gsub(text, "`+", ""), "^%s+", ""))
+end
+
+-- 줄바꿈은 살리고 빈 줄만 없앰
+local function excerpt(s: string?, n: number): string
+	local text = string.gsub(plain(s), "[ \t\r]+", " ")
+	text = string.gsub(text, "\n%s*\n", "\n")
+	return cut((string.gsub(text, "%s+$", "")), n)
 end
 
 -- 답변 끝에 붙는 "·" 줄과 그 아래 소요 시간, 토큰 수 줄을 뺌
@@ -366,7 +472,7 @@ local function claude_screen(cx: WindowCx, pane: number): Screen
 		end
 		if text and reply then
 			local parts = { text }
-			for j = i + 1, math.min(box - 1, i + 12) do
+			for j = i + 1, math.min(box - 1, i + 60) do
 				if string.find(lines[j], "^%S") or string.find(lines[j], "^%s*⎿") then break end
 				table.insert(parts, lines[j])
 			end
@@ -378,8 +484,8 @@ local function claude_screen(cx: WindowCx, pane: number): Screen
 	return out
 end
 
-local function collect(cx: WindowCx): { Row }
-	local claude = claude_sessions()
+-- 탭마다 "세션 · 탭 번호"
+local function tab_places(cx: WindowCx): { [number]: string }
 	local place: { [number]: string } = {}
 	local sessions = cx.session:sessions()
 	for _, s in sessions do
@@ -387,6 +493,67 @@ local function collect(cx: WindowCx): { Row }
 			place[tab] = (if #sessions > 1 then clip(s.name, 8) .. " · " else "") .. t("row.tab", { n = i })
 		end
 	end
+	return place
+end
+
+local function place_of(p: PaneInfo, place: { [number]: string }): string
+	return if p.parked then t("row.parked") elseif p.tab then place[p.tab] or "" else ""
+end
+
+-- pane으로 열었을 때만 더 보여주는 내용. 사이드 패널에는 넘기지 않음
+type Detail = { message: string, full: string, request: string, folder: string }
+
+-- 지금 쓰는 도구를 한 줄로 나타냄. title은 글자이거나 { t = 글자 } 조각의 목록임
+local function tool_line(tool: any): string
+	if type(tool.intent) == "string" and tool.intent ~= "" then return clip(tool.intent, 160) end
+	local title = ""
+	if type(tool.title) == "string" then
+		title = tool.title
+	elseif type(tool.title) == "table" then
+		for _, span in tool.title do
+			if type(span) == "table" and type(span.t) == "string" then title ..= span.t end
+		end
+	end
+	if title == "" then title = tostring(tool.name or "") end
+	if type(tool.target) == "string" and tool.target ~= "" then title ..= " · " .. tool.target end
+	return clip(title, 160)
+end
+
+-- 마지막으로 보낸 요청과 지금 쓰는 도구. 멈춰 있는 대화는 답변이 바뀔 때만 다시 읽음
+type Talk = { key: string, request: string, activity: string }
+local talks: { [number]: Talk } = {}
+local function talk_of(cx: WindowCx, a: AgentBlock, state: string): Talk
+	local key = state .. "\n" .. (a.last_message or "")
+	local known = talks[a.pane]
+	if known and known.key == key and state ~= "working" then return known end
+	-- 요청이 읽은 범위보다 앞에 있으면 전에 읽은 것을 씀
+	local talk: Talk = { key = key, request = if known then known.request else "", activity = "" }
+	local ok, messages = pcall(function() return cx.agents:transcript(a.pane, { last = 20 }) end)
+	if ok and type(messages) == "table" then
+		for i = #messages, 1, -1 do
+			if messages[i].role == "user" and messages[i].text ~= "" then
+				talk.request = clip(plain(messages[i].text), 200)
+				break
+			end
+		end
+		local latest = messages[#messages]
+		local tool: any = if latest and latest.role == "assistant" and latest.tools then latest.tools[#latest.tools] else nil
+		if tool and (state == "working" or (state == "waiting_input" and tool.status ~= "done")) then
+			talk.activity = tool_line(tool)
+		end
+	end
+	talks[a.pane] = talk
+	return talk
+end
+
+local function idle_rank(pane: number): number
+	return since[pane].sort or since[pane].at
+end
+
+-- details를 넘기면 pane 번호마다 Detail을 채움
+local function collect(cx: WindowCx, details: { [string]: Detail }?): { Row }
+	local claude = claude_sessions()
+	local place = tab_places(cx)
 	local names = aliases()
 	local agents: { [number]: AgentBlock } = {}
 	for _, a in cx.agents:list() do agents[a.pane] = a end
@@ -402,7 +569,8 @@ local function collect(cx: WindowCx): { Row }
 			if state == "idle" and p.alert then state = "done" end
 			local seen = since[p.pane]
 			if seen == nil or seen.state ~= state then
-				seen = { state = state, at = tern.now() }
+				-- 끝난 것을 열어 본 것뿐이면 끝난 시각을 그대로 둠
+				seen = { state = state, at = if seen and seen.state == "done" and state == "idle" then seen.at else tern.now() }
 				since[p.pane] = seen
 				changed = true
 			end
@@ -438,6 +606,16 @@ local function collect(cx: WindowCx): { Row }
 				tern.kv.set("names", names)
 				alias = nil
 			end
+			local message = if a then reply_of(cx, a) elseif screen then screen.message else ""
+			local talk = if a then talk_of(cx, a, state) else nil
+			if details then
+				details[string.format("%.0f", p.pane)] = {
+					message = excerpt(message, 600),
+					full = cut(with_drawings(message), 1200),
+					request = if talk then talk.request else "",
+					folder = clip(string.match(p.cwd or "", "([^/\\]+)[/\\]*$"), 40),
+				}
+			end
 			table.insert(rows, {
 				subs = tern.json.array(shown),
 				subs_label = label,
@@ -453,14 +631,16 @@ local function collect(cx: WindowCx): { Row }
 				original = original,
 				agent = clip(name, 20),
 				model = if a and a.model then a.model elseif screen then screen.model else "",
-				place = if p.parked then t("row.parked") elseif p.tab then place[p.tab] or "" else "",
-				message = clip(plain(if a then reply_of(cx, a) elseif screen then screen.message else nil), 100),
+				place = place_of(p, place),
+				message = clip(plain(message), 100),
+				preview = excerpt(message, 300),
+				activity = if talk then talk.activity else "",
 				time = ago(tern.now() - seen.at, state == "working"),
 			})
 		end
 	end
 	for pane in since do
-		if not alive[pane] then since[pane], folds[pane], replies[pane], seen_reply[pane], changed = nil, nil, nil, nil, true end
+		if not alive[pane] then since[pane], folds[pane], replies[pane], seen_reply[pane], talks[pane], changed = nil, nil, nil, nil, nil, true end
 	end
 	if changed then save_since() end
 	-- 끌어서 정한 순서를 앞에 두고, 새로 생긴 에이전트는 뒤에 붙임
@@ -472,15 +652,50 @@ local function collect(cx: WindowCx): { Row }
 	local at: { [number]: number } = {}
 	for i, r in rows do at[r.pane] = rank[string.format("%.0f", r.pane)] or (100000 + i) end
 	table.sort(rows, function(x, y) return at[x.pane] < at[y.pane] end)
+	-- 대기 중인 것끼리는 최근에 끝난 것을 위에 둠
+	local slots: { number }, idle: { Row } = {}, {}
+	for i, r in rows do
+		if r.state == "idle" then
+			table.insert(slots, i)
+			table.insert(idle, r)
+		end
+	end
+	table.sort(idle, function(x, y)
+		local a, b = idle_rank(x.pane), idle_rank(y.pane)
+		return if a == b then x.pane < y.pane else a > b
+	end)
+	for i, slot in slots do rows[slot] = idle[i] end
 	return rows
+end
+
+-- 대기 중인 카드는 놓은 자리의 위아래 카드 사이 값을 줘서 옮김. 새로 끝난 것은 그 위로 올라옴
+local function reorder_idle(moved: number, before: number?, rows: { Row })
+	local rest: { number } = {}
+	for _, r in rows do
+		if r.state == "idle" and r.pane ~= moved then table.insert(rest, r.pane) end
+	end
+	if #rest == 0 then return end
+	local at = (if before then table.find(rest, before) else nil) or #rest + 1
+	local above, below = rest[at - 1], rest[at]
+	since[moved].sort = if not above then idle_rank(below) + 1
+		elseif not below then idle_rank(above) - 1
+		else (idle_rank(above) + idle_rank(below)) / 2
+	save_since()
 end
 
 -- 화면이 보낸 "<옮긴 pane>,<바로 뒤에 올 pane 또는 빈 값>"대로 순서를 저장함
 local function reorder(value: string, cx: WindowCx)
 	local moved, before = string.match(value, "^(%d+),(%d*)$")
 	if not moved or moved == before then return end
+	local rows = collect(cx)
+	for _, r in rows do
+		if string.format("%.0f", r.pane) == moved and r.state == "idle" then
+			reorder_idle(r.pane, tonumber(before), rows)
+			return
+		end
+	end
 	local order: { string } = {}
-	for _, r in collect(cx) do
+	for _, r in rows do
 		local id = string.format("%.0f", r.pane)
 		if id == before then table.insert(order, moved) end
 		if id ~= moved then table.insert(order, id) end
@@ -517,34 +732,52 @@ local function track_view(ratio: number): Node
 	return ui.el("div", { class = "ah-track" }, cells)
 end
 
-local function row_view(r: Row): Node
-	local meta = r.agent
-	if r.model ~= "" then meta ..= " · " .. r.model end
+-- 상태마다 봐야 할 것 하나만 강조함. 응답 필요, 완료: 답변 / 작업 중: 요청과 지금 쓰는 도구 / 나머지: 답변 한 줄
+local function row_view(r: Row, d: Detail): Node
 	local id = string.format("%.0f", r.pane)
+	local body = {
+		ui.el("div", { class = "ah-line" }, {
+			ui.el("div", { class = "ah-title", text = r.title }),
+			ui.el("div", { class = "ah-edit", text = "✎", title = t("ui.rename"), attrs = { role = "button" }, actions = { click = "rename=" .. id } }),
+		}),
+	}
+	local text = if r.state == "working" and d.request ~= "" then d.request else d.message
+	if text ~= "" and (r.state == "waiting_input" or r.state == "done") then
+		-- text 안의 줄바꿈은 그려지지 않으므로 줄마다 나눔
+		local lines, most = {}, if r.state == "done" then 3 else 6
+		for _, line in string.split(text, "\n") do
+			if #lines < most then table.insert(lines, ui.el("div", { text = line })) end
+		end
+		table.insert(body, ui.el("div", { class = "ah-msg" }, lines))
+	elseif text ~= "" then
+		table.insert(body, ui.el("div", { class = "ah-msg", text = text }))
+	end
+	if r.activity ~= "" then
+		table.insert(body, ui.el("div", { class = "ah-doing", text = r.activity }))
+	end
+	if r.tasks_total > 0 then
+		table.insert(body, ui.el("div", { class = "ah-prog" }, {
+			track_view(r.tasks_done / r.tasks_total),
+			ui.el("div", { class = "ah-meta", text = string.format("%d/%d · %s", r.tasks_done, r.tasks_total, r.task_now) }),
+		}))
+	end
+	-- 미리보기 카드: 에이전트와 모델 아래에 답변을 Markdown 그대로 그림
+	local about = if r.model ~= "" then r.agent .. " · " .. r.model else r.agent
 	return ui.el("div", {
-		class = "ah-row", title = if r.message ~= "" then r.message else nil, attrs = { role = "button" }, actions = { click = "go=" .. id },
+		class = "ah-row", attrs = { role = "button" }, actions = { click = "go=" .. id },
+		hovercard = ui.node("md", { text = if d.full ~= "" then "**" .. about .. "**\n\n" .. d.full else about }),
 	}, {
 		ui.el("span", { class = "ah-grip" }, { ui.el("i"), ui.el("i"), ui.el("i"), ui.el("i"), ui.el("i"), ui.el("i") }),
 		ui.node("avatar", { variant = "square", size = "sm", text = r.agent, icon = icon_of(r.agent) }),
-		ui.el("div", { class = "ah-body" }, {
-			ui.el("div", { class = "ah-title", text = r.title }),
-			ui.el("div", { class = "ah-sub", text = if r.message ~= "" then r.message else t("ui.state." .. r.state) }),
-			ui.el("div", { class = "ah-meta", text = meta }),
-			if r.tasks_total > 0 then ui.el("div", { class = "ah-prog" }, {
-				track_view(r.tasks_done / r.tasks_total),
-				ui.el("div", { class = "ah-meta", text = string.format("%d/%d · %s", r.tasks_done, r.tasks_total, r.task_now) }),
-			}) else ui.el("span"),
-		}),
+		ui.el("div", { class = "ah-body" }, body),
 		ui.el("div", { class = "ah-side" }, {
-			ui.el("div", { class = "ah-when" }, {
-				ui.el("span", { class = "ah-mark ah-" .. r.state }), ui.el("span", { text = r.time }),
-			}),
-			ui.el("div", { text = r.place }),
+			ui.el("div", { class = "ah-time", text = r.time }),
+			ui.el("div", { class = "ah-where", text = if d.folder ~= "" and r.place ~= "" then d.folder .. " · " .. r.place else d.folder .. r.place }),
 		}),
 	})
 end
 
-local function build(rows: { Row }): Node
+local function build(rows: { Row }, details: { [string]: Detail }): Node
 	local groups: { [string]: { Row } } = {}
 	for _, r in rows do
 		groups[r.state] = groups[r.state] or {}
@@ -568,10 +801,10 @@ local function build(rows: { Row }): Node
 			}) }
 			local items = {}
 			for _, r in g do
-				local parts = { row_view(r) }
+				local parts = { row_view(r, details[string.format("%.0f", r.pane)]) }
 				local subs = subs_view(r)
 				if subs then table.insert(parts, subs) end
-				table.insert(items, ui.el("div", { key = string.format("p%.0f", r.pane), class = if r.focused then "ah-item focused" else "ah-item" }, parts))
+				table.insert(items, ui.el("div", { key = string.format("p%.0f", r.pane), class = (if r.focused then "ah-item focused is-" else "ah-item is-") .. r.state }, parts))
 			end
 			table.insert(list, ui.el("div", { key = "z", class = "ah-zone", drag = "order" }, items))
 			table.insert(body, ui.el("section", { key = s, class = "ah-group g-" .. s }, list))
@@ -580,7 +813,7 @@ local function build(rows: { Row }): Node
 	if #rows == 0 then
 		table.insert(body, ui.el("div", { class = "ah-empty", text = t("ui.none") }))
 	end
-	return ui.el("div", { class = "ah" }, {
+	return ui.el("div", { class = "ah ah-pane" }, {
 		ui.el("div", { class = "ah-top" }, {
 			ui.el("span", { text = t("ui.agents") }), ui.el("span", { class = "ah-total", text = tostring(#rows) }),
 		}),
@@ -602,6 +835,19 @@ local function hubs(cx: WindowCx): { number }
 	return out
 end
 
+-- 이미 열려 있으면 그 pane으로 이동함
+local function open_pane(cx: WindowCx)
+	local open = hubs(cx)[1]
+	if open then
+		local info = cx.session:pane(open)
+		if info and info.parked then cx.layout:unpark(open) else cx.layout:focus(open) end
+		return
+	end
+	local details = {}
+	local _, err = cx.canvas:open({ title = "Agent Hub", view = build(collect(cx, details), details), dir = "right", ratio = 0.5 })
+	if err then cx:toast("error", t("cmd.failed"), err) end
+end
+
 local function side(): string
 	return if tern.kv.get("side") == "left" then "left" else "right"
 end
@@ -611,7 +857,13 @@ local function side_model(cx: WindowCx): any
 	for _, r in rows do
 		(r :: any).icon = string.gsub(icon_of(r.agent) or "sparkle", ":", "-")
 	end
-	return { rows = tern.json.array(rows), side = side() }
+	-- pane으로 열어 둔 Agent Hub도 목록 위에 보여줌
+	local opened, place = {}, tab_places(cx)
+	for _, pane in hubs(cx) do
+		local p = cx.session:pane(pane)
+		if p then table.insert(opened, { pane = pane, focused = p.focused == true, place = place_of(p, place) }) end
+	end
+	return { rows = tern.json.array(rows), hubs = tern.json.array(opened), side = side() }
 end
 
 -- 상단 도구 버튼 옆에 두는 여닫기 버튼
@@ -778,6 +1030,9 @@ local function dock(cx: WindowCx)
 				fold(tonumber(ev.value), ecx)
 			elseif ev.ev == "new" then
 				ecx:command("new_agent_block")
+			elseif ev.ev == "pane" then
+				open_pane(ecx)
+				refresh(ecx)
 			elseif ev.ev == "close" then
 				tern.kv.set("docked", false)
 				undock()
@@ -799,11 +1054,12 @@ refresh = function(cx: WindowCx)
 		last = ""
 		return
 	end
-	local rows = collect(cx)
-	local key = tern.json.encode({ rows = tern.json.array(rows), panes = tern.json.array(panes) })
+	local details = {}
+	local rows = collect(cx, details)
+	local key = tern.json.encode({ rows = tern.json.array(rows), details = details, panes = tern.json.array(panes) })
 	if key == last then return end
 	last = key
-	for _, pane in panes do cx.canvas:set(pane, { view = build(rows) }) end
+	for _, pane in panes do cx.canvas:set(pane, { view = build(rows, details) }) end
 end
 
 local function toggle(cx: WindowCx)
@@ -835,15 +1091,7 @@ tern.command({
 	title = t("cmd.pane"),
 	description = t("cmd.pane_desc"),
 	icon = "sparkle",
-	run = function(cx)
-		local open = hubs(cx)[1]
-		if open then
-			cx.layout:focus(open)
-			return
-		end
-		local _, err = cx.canvas:open({ title = "Agent Hub", view = build(collect(cx)), dir = "right", ratio = 0.32 })
-		if err then cx:toast("error", t("cmd.failed"), err) end
-	end,
+	run = open_pane,
 })
 
 go = function(pane, cx)
@@ -851,6 +1099,19 @@ go = function(pane, cx)
 	if not pane or not info then return false end
 	if info.parked then cx.layout:unpark(pane) else cx.layout:focus(pane) end
 	return true
+end
+
+-- pane(canvas)에는 입력칸을 넣을 수 없어 Tern의 입력창으로 이름을 받음
+local function ask_name(id: string, cx: WindowCx)
+	for _, r in collect(cx) do
+		if string.format("%.0f", r.pane) == id then
+			cx:prompt({ value = r.title, placeholder = r.original, icon = "sparkle", action = t("ui.rename") }):next(function(name, err, later)
+				if err then tern.log.error("agent-hub rename", err) end
+				if name then rename(id .. "," .. name, later) end
+			end)
+			return
+		end
+	end
 end
 
 tern.on("canvas_action", function(ev, cx)
@@ -876,6 +1137,9 @@ tern.on("canvas_action", function(ev, cx)
 		end
 		if moved then reorder(moved .. "," .. (rest[(tonumber(ev.value) or 0) + 1] or ""), cx) end
 		refresh(cx)
+		return true
+	elseif ev.act == "rename" then
+		ask_name(tostring(ev.value), cx)
 		return true
 	elseif ev.act == "go" then
 		return go(tonumber(ev.value), cx)
