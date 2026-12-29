@@ -1,7 +1,7 @@
 schema = 1
 id = "agent-hub"
 name = "Agent Hub"
-version = "0.8.1"
+version = "0.8.2"
 description = "See every running agent, across all sessions, in one side panel or pane"
 window = "window.luau"
 styles = ["hub.css"]

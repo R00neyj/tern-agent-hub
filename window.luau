@@ -384,7 +384,7 @@ local function collect(cx: WindowCx): { Row }
 	local sessions = cx.session:sessions()
 	for _, s in sessions do
 		for i, tab in s.tabs do
-			place[tab] = (if #sessions > 1 then s.name .. " · " else "") .. t("row.tab", { n = i })
+			place[tab] = (if #sessions > 1 then clip(s.name, 8) .. " · " else "") .. t("row.tab", { n = i })
 		end
 	end
 	local names = aliases()

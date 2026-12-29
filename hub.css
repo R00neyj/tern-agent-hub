@@ -40,6 +40,12 @@
 .ah-sub { font-size: 12px; color: var(--t2); }
 .ah-meta { font-size: 11px; color: var(--t3); }
 .ah-side { flex-shrink: 0; text-align: right; font-size: 12px; color: var(--t3); }
+/* 긴 글자 대비: 오른쪽 칸이 제목을 밀어내지 않고, 한 줄짜리는 말줄임 */
+.ah-side { max-width: 45%; min-width: 0; }
+.ah-side > *, .ah-fold span:last-child, .ah-key span:last-child, .ah-top > span, .ah-foot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-foot { gap: 8px; }
+.ah-foot .ah-new, .ah-x { flex: none; }
+.ah-key { min-width: 0; }
 .ah-empty { padding: 24px 8px; text-align: center; color: var(--t3); border-top: 1px solid var(--l1); }
 .ah-foot { display: flex; justify-content: space-between; border-top: 1px solid var(--l1); padding: 9px 8px; font-size: 12px; color: var(--t3); }
 .ah-new { color: var(--t1); }
@@ -81,7 +87,7 @@
 .ah-sub-run.failed .ah-dot, .ah-sub-run.aborted .ah-dot { background: var(--bad); }
 
 /* 마지막 메시지 미리보기 */
-.ah-tip { box-sizing: border-box; width: max-content; max-width: 340px; padding: 10px 12px; border-radius: 10px; background: var(--pop-fill); backdrop-filter: var(--pop-filter); color: var(--t1); box-shadow: 0 8px 24px -8px rgb(0 0 0 / 30%); white-space: normal; font-size: 12px; line-height: 18px; pointer-events: none; transform: translateY(calc(34px - 50%)); }
+.ah-tip { overflow-wrap: anywhere; box-sizing: border-box; width: max-content; max-width: 340px; padding: 10px 12px; border-radius: 10px; background: var(--pop-fill); backdrop-filter: var(--pop-filter); color: var(--t1); box-shadow: 0 8px 24px -8px rgb(0 0 0 / 30%); white-space: normal; font-size: 12px; line-height: 18px; pointer-events: none; transform: translateY(calc(34px - 50%)); }
 .ah-tip.tall { transform: translateY(calc(48px - 50%)); }
 .ah-tip.right { --ah-from: 10px; transform-origin: 100% 50%; }
 .ah-tip.left { --ah-from: -10px; transform-origin: 0 50%; }
