@@ -59,7 +59,7 @@ To show Claude Code details, the plugin reads these files under `~/.claude` (or 
 - Progress counts finished items; it is not an estimate of time left. Tested with Claude Code, omp and agy, not with Codex
 - Task lists of agy started in a plain shell are untested
 - Claude Code sessions are matched by the session name in the pane title; if several share a name, the most recent one is used
-- CLIs started in a plain shell show no model or last message, except Codex, whose visible screen text is read for them
+- CLIs started in a plain shell show no model or last message, except Claude Code and Codex, whose visible screen text is read for them
 
 ## Development
 

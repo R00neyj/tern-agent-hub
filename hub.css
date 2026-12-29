@@ -117,6 +117,16 @@
 .ah-sub-wrap { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.18s ease-out, opacity 0.18s ease-out, visibility 0.18s; }
 .ah-sub-wrap.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
 .ah-sub-clip { min-height: 0; overflow: hidden; }
+/* 사이드 패널 여닫힘. 시간은 ui.luau의 FOLD_MS보다 짧아야 함 */
+.ah-side-panel .ah-sub-wrap { transition: grid-template-rows 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease-out, visibility 0.24s; }
+.ah-side-panel .ah-sub-wrap.open { animation: ah-fold-open 0.24s cubic-bezier(0.4, 0, 0.2, 1); }
+.ah-side-panel .ah-subs { transition: padding-bottom 0.24s cubic-bezier(0.4, 0, 0.2, 1); }
+.ah-side-panel .ah-subs.closing { padding-bottom: 0; }
+.ah-sub-run.entering { overflow: hidden; animation: ah-line 0.24s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.ah-sub-run.leaving { overflow: hidden; animation: ah-line 0.24s cubic-bezier(0.4, 0, 0.2, 1) reverse both; }
+@keyframes ah-fold-open { from { grid-template-rows: 0fr; opacity: 0; } }
+@keyframes ah-line { from { height: 0; opacity: 0; } to { height: 20px; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ah-side-panel .ah-sub-wrap, .ah-side-panel .ah-subs { transition: none; animation: none; } .ah-sub-run.entering, .ah-sub-run.leaving { animation: none; } }
 .ah-side-panel.right { --ah-off: 100%; animation: ah-in-right 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
 .ah-side-panel.left { --ah-off: -100%; animation: ah-in-left 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
 .ah-side-panel.closing { animation: none; transform: translateX(var(--ah-off)); transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1); pointer-events: none; }

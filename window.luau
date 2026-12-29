@@ -328,6 +328,56 @@ local function codex_screen(cx: WindowCx, pane: number): Screen
 	return out
 end
 
+-- 답변과 같은 기호로 나오지만 답변이 아닌 줄
+local NOT_REPLY = { "^Waited for ", "^Waiting for ", "^Agent \"", "^Monitor ", "^Background ", "^[%w_%-:]+%(" }
+local MODELS = { "Opus", "Sonnet", "Haiku", "Fable" }
+-- 답변의 첫 줄이 화면 밖으로 밀려나면 마지막으로 읽은 답변을 씀
+local seen_reply: { [number]: string } = {}
+
+-- 셸에서 실행한 Claude Code: 입력칸 위쪽에서 마지막 답변을, 입력칸 주변에서 모델을 읽음
+local function claude_screen(cx: WindowCx, pane: number): Screen
+	local out: Screen = { message = seen_reply[pane] or "", model = "", asking = false }
+	local ok, read = pcall(function() return (cx.session :: any):read(pane, { lines = 200 }) end)
+	local lines = if ok and type(read) == "table" then read.lines else nil
+	if type(lines) ~= "table" then return out end
+	local box = #lines + 1
+	for i = #lines - 1, 2, -1 do
+		if string.find(lines[i - 1], "^──") and string.find(lines[i + 1], "^──") then
+			box = i - 1
+			break
+		end
+	end
+	for i = math.max(1, math.min(box, #lines) - 4), #lines do
+		for _, name in MODELS do
+			if out.model == "" then out.model = string.match(lines[i], name .. " %d[%d%.]*") or "" end
+		end
+	end
+	-- 허락이나 선택을 묻는 동안에는 입력칸이 없음
+	if box > #lines then
+		for i = math.max(1, #lines - 8), #lines do
+			if string.find(string.lower(lines[i]), "esc to cancel", 1, true) then out.asking = true end
+		end
+	end
+	for i = box - 1, 1, -1 do
+		local text = string.match(lines[i], "^● (.*)$") or string.match(lines[i], "^⏺ (.*)$")
+		local reply = text ~= nil
+		for _, pattern in NOT_REPLY do
+			if text and string.find(text, pattern) then reply = false end
+		end
+		if text and reply then
+			local parts = { text }
+			for j = i + 1, math.min(box - 1, i + 12) do
+				if string.find(lines[j], "^%S") or string.find(lines[j], "^%s*⎿") then break end
+				table.insert(parts, lines[j])
+			end
+			out.message = table.concat(parts, "\n")
+			seen_reply[pane] = out.message
+			break
+		end
+	end
+	return out
+end
+
 local function collect(cx: WindowCx): { Row }
 	local claude = claude_sessions()
 	local place: { [number]: string } = {}
@@ -347,7 +397,7 @@ local function collect(cx: WindowCx): { Row }
 		local cli = if a then nil else cli_of(line)
 		if a or cli then
 			local state: string = if a then a.state elseif p.busy then "working" else "idle"
-			local screen = if cli == "codex" then codex_screen(cx, p.pane) else nil
+			local screen = if cli == "codex" then codex_screen(cx, p.pane) elseif cli == "claude" then claude_screen(cx, p.pane) else nil
 			if screen and screen.asking then state = "waiting_input" end
 			if state == "idle" and p.alert then state = "done" end
 			local seen = since[p.pane]
@@ -410,7 +460,7 @@ local function collect(cx: WindowCx): { Row }
 		end
 	end
 	for pane in since do
-		if not alive[pane] then since[pane], folds[pane], replies[pane], changed = nil, nil, nil, true end
+		if not alive[pane] then since[pane], folds[pane], replies[pane], seen_reply[pane], changed = nil, nil, nil, nil, true end
 	end
 	if changed then save_since() end
 	-- 끌어서 정한 순서를 앞에 두고, 새로 생긴 에이전트는 뒤에 붙임

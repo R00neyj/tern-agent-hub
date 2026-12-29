@@ -28,6 +28,16 @@ end
 
 local bound: { [string]: string } = {}
 local glided: { [string]: boolean } = {}
+local GLIDE = { flip = 380, bounce = 0.08, exit = 160 }
+-- 카드마다 마지막으로 그린 모습. 높이가 바뀌는 순간을 알아내는 데 씀
+type Drawn = { key: string, group: string, size: string, card: any }
+local drawn: { [string]: Drawn } = {}
+local settling: { [string]: boolean } = {}
+-- 여닫는 중인 카드의 바뀌기 전 모습. FOLD_MS는 hub.css의 여닫힘 시간보다 조금 길어야 함
+local folding: { [string]: any } = {}
+local frozen = 0
+local STILL = { flip = 0, exit = 0 }
+local FOLD_MS = 280
 
 -- 이름을 고치는 중인 pane과 입력한 내용
 local editing: string? = nil
@@ -100,6 +110,97 @@ local function arrange(rows: { any }): { any }
 	return out
 end
 
+-- 이동 효과는 크기 변화도 늘여서 잇기 때문에, 높이가 바뀌는 동안에는 모두 끄고 CSS 높이 전환을 따라가게 함
+local function freeze(ui: any)
+	frozen += 1
+	local turn = frozen
+	for key in glided do ui.motion(key, STILL) end
+	ui.after(FOLD_MS, function(later: any)
+		if turn ~= frozen then return end
+		frozen = 0
+		folding = {}
+		draw(later, last_model)
+		for key in glided do later.motion(key, GLIDE) end
+	end)
+end
+
+-- 이름이 같은 서브에이전트가 여럿이어도 구분되게 차례를 붙임
+local function keyed(subs: { any }): { any }
+	local seen: { [string]: number } = {}
+	local out = {}
+	for _, sub in subs do
+		local n = (seen[sub.name] or 0) + 1
+		seen[sub.name] = n
+		table.insert(out, { key = sub.name .. "#" .. n, sub = sub })
+	end
+	return out
+end
+
+local function index_of(lines: { any }, key: string): number?
+	for i, line in lines do
+		if line.key == key then return i end
+	end
+	return nil
+end
+
+-- 사라지는 줄은 원래 자리에 잠시 남겨 두고, 새 줄에는 표시를 붙임
+local function with_changes(lines: { any }, before: { any }): { any }
+	local out = {}
+	for _, line in lines do
+		table.insert(out, { key = line.key, sub = line.sub, phase = if #before > 0 and not index_of(before, line.key) then " entering" else "" })
+	end
+	for i, line in before do
+		if not index_of(lines, line.key) then
+			local at = if i > 1 then index_of(out, before[i - 1].key) or 0 else 0
+			table.insert(out, at + 1, { key = line.key, sub = line.sub, phase = " leaving" })
+		end
+	end
+	return out
+end
+
+local function signature(card: any): string
+	local names = {}
+	for _, line in keyed(card.subs) do table.insert(names, line.key) end
+	return tostring(card.open) .. tostring(card.foldable) .. table.concat(names, "\t")
+end
+
+local function steady(ui: any, cards: { any })
+	for _, card in cards do
+		local id = string.format("%.0f", card.pane)
+		local old = drawn[id]
+		if old and (settling[id] or old.group ~= card.group) and (signature(card) ~= old.size or (card.tasks_total > 0) ~= (old.card.tasks_total > 0)) then
+			-- 자리도 같이 옮기는 중이면 옛 높이로 먼저 이동하고, 도착한 뒤에 줄임
+			local was = old.card
+			card.subs, card.subs_label, card.foldable, card.open = was.subs, was.subs_label, was.foldable, was.open
+			card.tasks_done, card.tasks_total, card.task_now = was.tasks_done, was.tasks_total, was.task_now
+			if not settling[id] then
+				settling[id] = true
+				ui.after(GLIDE.flip + 40, function(later: any)
+					settling[id] = nil
+					draw(later, last_model)
+				end)
+			end
+		end
+		local size = signature(card)
+		if old and old.size ~= size then
+			folding[id] = old.card
+			freeze(ui)
+		elseif old and (card.tasks_total > 0) ~= (old.card.tasks_total > 0) then
+			freeze(ui)
+		end
+		local was = folding[id]
+		card.lines = keyed(card.subs)
+		card.closing = false
+		if was and #card.subs == 0 and #was.subs > 0 then
+			card.lines, card.closing = keyed(was.subs), true
+			card.subs_label, card.foldable = was.subs_label, was.foldable
+		elseif was then
+			card.lines = with_changes(card.lines, keyed(was.subs))
+		end
+		drawn[id] = { key = if old then old.key else "", group = card.group, size = size, card = card }
+	end
+end
+
 -- 미리보기: 카드마다 "in"(보임) 또는 "out"(사라지는 중). 시간은 hub.css의 ah-tip-out과 같아야 함
 type Tip = { phase: string, group: string }
 local tips: { [string]: Tip } = {}
@@ -153,6 +254,7 @@ draw = function(ui: any, model: any)
 	if model.closing or (accept and model ~= last_model) then held, accept = nil, false end
 	last_model, at_pane = model, now
 	shown = arrange(model.rows)
+	steady(ui, shown)
 	if watch and not model.closing then held = shown end
 	-- 카드가 없어지거나 다른 상태로 옮겨 가면 떠남 이벤트가 오지 않으므로 여기서 지움
 	local group_of: { [string]: string } = {}
@@ -202,6 +304,7 @@ draw = function(ui: any, model: any)
 					local id = string.format("%.0f", r.pane)
 					local item = el(zone, "p" .. id, "div", { class = "ah-part ah-item g-" .. s .. (if r.focused then " focused" else "") })
 					table.insert(gliding, item.key)
+					drawn[id].key = item.key
 					drags[item.key] = s .. ":" .. id
 					local row = el(item, "row", "div", { class = "ah-row", role = "button", on = {
 						pointerenter = function(kui: any, _ev: any) show_tip(kui, id, s) end,
@@ -270,8 +373,8 @@ draw = function(ui: any, model: any)
 							class = "ah-tip " .. model.side .. " " .. tip.phase .. (if r.tasks_total > 0 then " tall" else ""),
 						})
 					end
-					if #r.subs > 0 then
-						local subs = el(item, "s", "div", { class = "ah-subs" })
+					if #r.lines > 0 then
+						local subs = el(item, "s", "div", { class = if r.closing then "ah-subs closing" else "ah-subs" })
 						if r.foldable then
 							local btn = el(subs, "f", "button", {
 								class = if r.open then "ah-fold open" else "ah-fold",
@@ -281,10 +384,11 @@ draw = function(ui: any, model: any)
 							el(btn, "l", "span", { text = r.subs_label })
 						end
 						-- 접혀 있어도 그려 두고 높이만 바꿔야 전환이 보임
-						local wrap = el(subs, "w", "div", { class = if r.open then "ah-sub-wrap open" else "ah-sub-wrap" })
+						local wrap = el(subs, "w", "div", { class = if r.open and not r.closing then "ah-sub-wrap open" else "ah-sub-wrap" })
 						local items = el(el(wrap, "c", "div", { class = "ah-sub-clip" }), "l", "div", { class = "ah-sub-list" })
-						for i, sub in r.subs do
-							local line = el(items, "l" .. i, "div", { class = "ah-sub-run " .. sub.status, title = if sub.note ~= "" then sub.note else sub.name })
+						for _, entry in r.lines do
+							local sub = entry.sub
+							local line = el(items, "l" .. entry.key, "div", { class = "ah-sub-run " .. sub.status .. (entry.phase or ""), title = if sub.note ~= "" then sub.note else sub.name })
 							el(line, "d", "span", { class = "ah-dot" })
 							el(line, "t", "span", { class = "ah-title", text = sub.name })
 						end
@@ -298,10 +402,13 @@ draw = function(ui: any, model: any)
 	end)
 	local glides: { [string]: boolean } = {}
 	for _, key in gliding do
-		if not glided[key] then ui.motion(key, { flip = 380, bounce = 0.08, exit = 160 }) end
+		if not glided[key] then ui.motion(key, if frozen > 0 then STILL else GLIDE) end
 		glides[key] = true
 	end
 	glided = glides
+	for id, card in drawn do
+		if not glides[card.key] then drawn[id] = nil end
+	end
 	-- 새로 생긴 카드에만 끌기를 붙임
 	for key, payload in drags do
 		if bound[key] ~= payload then ui.drag(key, payload, { axis = "y" }) end
