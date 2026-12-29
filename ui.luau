@@ -68,16 +68,18 @@ draw = function(ui: any, model: any)
 			if g then
 				for i in g do el(bar, s .. i, "span", { class = "ah-seg ah-" .. s }) end
 				local k = el(legend, s, "span", { class = "ah-key ah-" .. s })
-				el(k, "d", "span", { class = "ah-dot" })
+				el(k, "d", "span", { class = "ah-mark ah-" .. s })
 				el(k, "l", "span", { text = #g .. " " .. t("ui.state." .. s) })
 				local sec = el(list, s, "section", { class = "ah-group g-" .. s })
 				local head = el(sec, "h", "div", { class = "ah-head" })
-				el(head, "l", "span", { text = t("ui.state." .. s) })
+				local name = el(head, "l", "span", { class = "ah-key" })
+				el(name, "d", "span", { class = "ah-mark ah-" .. s })
+				el(name, "t", "span", { text = t("ui.state." .. s) })
 				el(head, "n", "span", { text = tostring(#g) })
 				local zone = el(sec, "z", "div", { class = "ah-zone", ["data-drop-accept"] = s .. ":", on = { drop = dropped } })
 				for _, r in g do
 					local id = string.format("%.0f", r.pane)
-					local item = el(zone, "p" .. id, "div", { class = "ah-item" })
+					local item = el(zone, "p" .. id, "div", { class = if r.focused then "ah-item focused" else "ah-item" })
 					drags[item.key] = s .. ":" .. id
 					local row = el(item, "row", "div", { class = "ah-row", role = "button", on = if editing == id then {} else { click = function(kui: any, ev: any)
 						-- 연필 버튼을 누른 클릭은 이동으로 처리하지 않음
@@ -121,7 +123,9 @@ draw = function(ui: any, model: any)
 						el(prog, "t", "div", { class = "ah-meta", text = r.tasks_done .. "/" .. r.tasks_total .. " · " .. r.task_now })
 					end
 					local right = el(row, "r", "div", { class = "ah-side" })
-					el(right, "t", "div", { text = r.time })
+					local when = el(right, "t", "div", { class = "ah-when", title = t("ui.state." .. s) })
+					el(when, "d", "span", { class = "ah-mark ah-" .. s })
+					el(when, "t", "span", { text = r.time })
 					el(right, "p", "div", { text = r.place })
 					if #r.subs > 0 then
 						local subs = el(item, "s", "div", { class = "ah-subs" })

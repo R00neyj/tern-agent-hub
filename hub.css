@@ -6,12 +6,30 @@
 .ah-seg { flex: 1; height: 14px; padding: 5px 0; box-sizing: border-box; }
 .ah-seg::before { content: ""; display: block; height: 4px; border-radius: 2px; background: var(--t4); }
 .ah-seg + .ah-seg { margin-left: 3px; }
-.ah-seg.ah-waiting_input::before, .ah-waiting_input .ah-dot { background: var(--warn); }
-.ah-seg.ah-working::before, .ah-working .ah-dot { background: var(--live); }
-.ah-seg.ah-done::before, .ah-done .ah-dot { background: var(--ok); }
+.ah-seg.ah-waiting_input::before { background: var(--warn); }
+.ah-seg.ah-working::before { background: var(--live); }
+.ah-seg.ah-done::before { background: var(--ok); }
 .ah-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 8px 10px; font-size: 12px; color: var(--t2); }
 .ah-key { display: inline-flex; align-items: center; gap: 5px; }
 .ah-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--t4); }
+
+/* 상태 표시: 테마 색이 비슷해도 모양으로 구분됨 */
+.ah-mark { position: relative; flex: none; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; }
+.ah-mark.ah-waiting_input { background: var(--warn); }
+.ah-mark.ah-waiting_input::before { content: "!"; position: absolute; inset: 0; color: var(--bg-1); font-size: 10px; font-weight: 700; line-height: 12px; text-align: center; }
+.ah-mark.ah-working { border: 2px solid var(--live); border-top-color: transparent; animation: ah-spin 1.2s linear infinite; }
+.ah-mark.ah-done { background: var(--ok); }
+.ah-mark.ah-done::before { content: ""; position: absolute; left: 4px; top: 2px; width: 3px; height: 5px; border: solid var(--bg-1); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.ah-mark.ah-idle { border: 1.5px solid var(--t3); }
+.ah-mark.ah-exited::before { content: ""; position: absolute; left: 2px; top: 5px; width: 8px; height: 2px; background: var(--t3); }
+@keyframes ah-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ah-mark.ah-working { animation: none; } }
+.ah-when { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.g-waiting_input .ah-head .ah-key { color: var(--warn); font-weight: 600; }
+.g-working .ah-head .ah-key { color: var(--live); font-weight: 600; }
+.g-done .ah-head .ah-key { color: var(--ok); font-weight: 600; }
+.g-idle .ah-title, .g-exited .ah-title { color: var(--t2); }
+
 .ah-group { border-top: 1px solid var(--l1); padding: 6px 0; transition: opacity 0.15s; }
 .ah-head { display: flex; justify-content: space-between; padding: 2px 8px 4px; font-size: 12px; color: var(--t3); }
 .ah-row { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: var(--r-ctl); }
@@ -52,6 +70,7 @@
 
 /* 순서 변경 */
 .ah-item { position: relative; border-radius: var(--r-ctl); }
+.ah-item.focused { background: var(--fill-2); }
 .ah-row { position: relative; padding-left: 16px; }
 .ah-grip { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); display: grid; grid-template-columns: 2px 2px; gap: 3px; opacity: 0; cursor: pointer; }
 .ah-grip i { width: 2px; height: 2px; border-radius: 50%; background: var(--t2); }

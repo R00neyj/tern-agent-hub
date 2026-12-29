@@ -16,7 +16,7 @@ local t = tern.i18n.t
 type Sub = { name: string, note: string, status: string }
 
 type Row = {
-	pane: number, state: string, title: string, original: string, agent: string, model: string,
+	pane: number, focused: boolean, state: string, title: string, original: string, agent: string, model: string,
 	place: string, message: string, time: string,
 	subs: { Sub }, subs_label: string, open: boolean,
 	tasks_done: number, tasks_total: number, task_now: string,
@@ -257,6 +257,21 @@ local function chat_info(cx: WindowCx, pane: number): ({ Sub }, Tasks)
 	end
 	return out, tasks
 end
+
+-- 끝난 서브에이전트는 목록에서 빼고 제목의 개수로만 알림
+local function unfinished(subs: { Sub }): ({ Sub }, string)
+	local shown: { Sub } = {}
+	for _, s in subs do
+		if s.status ~= "done" then table.insert(shown, s) end
+	end
+	table.sort(shown, function(x, y)
+		if running(x) ~= running(y) then return running(x) end
+		return x.name < y.name
+	end)
+	local ended = #subs - #shown
+	return shown, t(if ended == 0 then "row.subs" else "row.subs_done", { n = #subs, done = ended })
+end
+
 local function collect(cx: WindowCx): { Row }
 	local claude = claude_sessions()
 	local place: { [number]: string } = {}
@@ -302,15 +317,9 @@ local function collect(cx: WindowCx): { Row }
 			end
 			-- 모두 끝난 목록은 지난 작업이므로 표시하지 않음
 			if tasks_done == tasks_total then tasks_done, tasks_total = 0, 0 end
-			table.sort(subs, function(x, y)
-				if running(x) ~= running(y) then return running(x) end
-				return x.name < y.name
-			end)
-			local ended = 0
-			for _, s in subs do if s.status == "done" then ended += 1 end end
+			local shown, label = unfinished(subs)
 			local open = folds[p.pane]
-			if open == nil then open = #subs <= AUTO_OPEN end
-			local label = t(if ended == 0 then "row.subs" elseif ended == #subs then "row.subs_all_done" else "row.subs_done", { n = #subs, done = ended })
+			if open == nil then open = #shown <= AUTO_OPEN end
 			-- 복원된 채팅은 제목이 정해지기 전까지 실행 명령이 제목으로 옴
 			local titled = p.title ~= "" and p.title ~= line
 			local original = clip(if titled then p.title elseif session then session.name else name, 80)
@@ -322,13 +331,14 @@ local function collect(cx: WindowCx): { Row }
 				alias = nil
 			end
 			table.insert(rows, {
-				subs = tern.json.array(subs),
+				subs = tern.json.array(shown),
 				subs_label = label,
 				tasks_done = tasks_done,
 				tasks_total = tasks_total,
 				task_now = task_now,
 				open = open,
 				pane = p.pane,
+				focused = p.focused == true,
 				state = state,
 				title = if alias and alias.agent == name then alias.name else original,
 				original = original,
@@ -416,7 +426,9 @@ local function row_view(r: Row): Node
 			}) else ui.el("span"),
 		}),
 		ui.el("div", { class = "ah-side" }, {
-			ui.el("div", { text = r.time }),
+			ui.el("div", { class = "ah-when" }, {
+				ui.el("span", { class = "ah-mark ah-" .. r.state }), ui.el("span", { text = r.time }),
+			}),
 			ui.el("div", { text = r.place }),
 		}),
 	})
@@ -434,19 +446,22 @@ local function build(rows: { Row }): Node
 		if g then
 			for _ in g do table.insert(bar, ui.el("span", { class = "ah-seg ah-" .. s })) end
 			table.insert(legend, ui.el("span", { class = "ah-key ah-" .. s }, {
-				ui.el("span", { class = "ah-dot" }),
+				ui.el("span", { class = "ah-mark ah-" .. s }),
 				ui.el("b", { text = tostring(#g) }),
 				ui.el("span", { text = t("ui.state." .. s) }),
 			}))
 			local list = { ui.el("div", { class = "ah-head" }, {
-				ui.el("span", { text = t("ui.state." .. s) }), ui.el("span", { text = tostring(#g) }),
+				ui.el("span", { class = "ah-key" }, {
+					ui.el("span", { class = "ah-mark ah-" .. s }), ui.el("span", { text = t("ui.state." .. s) }),
+				}),
+				ui.el("span", { text = tostring(#g) }),
 			}) }
 			local items = {}
 			for _, r in g do
 				local parts = { row_view(r) }
 				local subs = subs_view(r)
 				if subs then table.insert(parts, subs) end
-				table.insert(items, ui.el("div", { key = string.format("p%.0f", r.pane), class = "ah-item" }, parts))
+				table.insert(items, ui.el("div", { key = string.format("p%.0f", r.pane), class = if r.focused then "ah-item focused" else "ah-item" }, parts))
 			end
 			table.insert(list, ui.el("div", { key = "z", class = "ah-zone", drag = "order" }, items))
 			table.insert(body, ui.el("section", { key = s, class = "ah-group g-" .. s }, list))

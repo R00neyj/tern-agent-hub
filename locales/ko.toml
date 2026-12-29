@@ -14,7 +14,7 @@ unfold = "펼치기"
 [ui.state]
 waiting_input = "응답 필요"
 working = "작업 중"
-done = "완료"
+done = "완료 · 확인 전"
 idle = "대기 중"
 exited = "종료됨"
 
@@ -32,7 +32,6 @@ next = "다음: {name}"
 subagent = "서브에이전트"
 subs = "서브에이전트 {n}"
 subs_done = "서브에이전트 {n} · {done}개 완료"
-subs_all_done = "서브에이전트 {n} · 모두 완료"
 
 [cmd]
 side = "Agent Hub 사이드 패널 열기/닫기"

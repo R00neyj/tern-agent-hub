@@ -14,7 +14,7 @@ unfold = "Expand"
 [ui.state]
 waiting_input = "Needs you"
 working = "Working"
-done = "Done"
+done = "Done · unseen"
 idle = "Idle"
 exited = "Exited"
 
@@ -32,7 +32,6 @@ next = "Next: {name}"
 subagent = "Subagent"
 subs = "{n, plural, one {# subagent} other {# subagents}}"
 subs_done = "{n, plural, one {# subagent} other {# subagents}} · {done} done"
-subs_all_done = "{n, plural, one {# subagent} other {# subagents}} · all done"
 
 [cmd]
 side = "Agent Hub: Toggle Side Panel"

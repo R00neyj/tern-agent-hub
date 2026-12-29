@@ -10,11 +10,13 @@ A [Tern](https://github.com/stencil-hq/tern) plugin that gathers the agents from
 
 ## Features
 
-- Groups agents by state: Needs you, Working, Done, Idle, Exited
+- Groups agents by state: Needs you, Working, Done · unseen, Idle, Exited, each with its own shape and color
+- A finished agent stays in `Done · unseen` until you look at its pane, then moves to `Idle`
 - Shows each agent's title, last message, model, elapsed time and tab
 - Click an agent to jump to its pane
+- Highlights the card of the focused pane
 - Also lists `claude`, `codex`, `agy`, `omp`, `gemini` and `opencode` started directly in a plain shell
-- Collapsible subagent lists
+- Lists running and failed subagents; finished ones only count in the heading, and the list hides once all are done. Collapsible
 - When an agent keeps a task list, shows `3/7 · current item` with a progress bar
 - Rename an agent with the pencil button. For Claude Code and omp the session is renamed too, by sending `/rename` once the agent is idle and its input is empty; for other agents only the name in the list changes
 - Drag cards to reorder them within a state
