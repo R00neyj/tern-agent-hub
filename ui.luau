@@ -252,7 +252,7 @@ draw = function(ui: any, model: any)
 		if draft ~= "" then ui.send(next(bound) or id, "rename", id .. "," .. draft) end
 	end
 	if model.closing or (accept and model ~= last_model) then held, accept = nil, false end
-	last_model, at_pane = model, now
+	last_model, at_pane = model, now or at_pane
 	shown = arrange(model.rows)
 	steady(ui, shown)
 	if watch and not model.closing then held = shown end
@@ -311,10 +311,8 @@ draw = function(ui: any, model: any)
 						pointerleave = function(kui: any, _ev: any) hide_tip(kui, id) end,
 						click = function(kui: any, ev: any)
 						hide_tip(kui, id)
-						if editing == id then
-							if not string.find(ev.target, "/name$") and not string.find(ev.target, "/edit$") then finish(kui, ev.key, draft ~= "") end
-							return
-						end
+						-- 편집을 시작한 클릭도 여기로 전달되므로, 고치는 중에는 아무것도 하지 않음
+						if editing == id then return end
 						-- 연필 버튼을 누른 클릭은 이동으로 처리하지 않음
 						if not string.find(ev.target, "/edit$") and not string.find(ev.target, "/cancel$") then kui.send(ev.key, "go", id) end
 					end } })

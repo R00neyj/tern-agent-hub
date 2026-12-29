@@ -329,7 +329,7 @@ local function codex_screen(cx: WindowCx, pane: number): Screen
 end
 
 -- 답변과 같은 기호로 나오지만 답변이 아닌 줄
-local NOT_REPLY = { "^Waited for ", "^Waiting for ", "^Agent \"", "^Monitor ", "^Background ", "^[%w_%-:]+%(" }
+local NOT_REPLY = { "^Waited for ", "^Waiting for ", "^Agent \"", "^Monitor ", "^Background ", "^%d+ background agents? ", "^[%w_%-:]+%(" }
 local MODELS = { "Opus", "Sonnet", "Haiku", "Fable" }
 -- 답변의 첫 줄이 화면 밖으로 밀려나면 마지막으로 읽은 답변을 씀
 local seen_reply: { [number]: string } = {}
