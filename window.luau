@@ -349,12 +349,37 @@ local function read_checklist(phases: any): Tasks
 	return tasks
 end
 
--- Tern 채팅: 입력창 위에 뜨는 서브에이전트 카드와 할 일 목록(checklist)을 읽음. 에이전트 종류와 무관함
-local function chat_info(cx: WindowCx, pane: number): ({ Sub }, Tasks)
-	local ok, surface = pcall(function() return (cx.session :: any):surface(pane, { nodes = 5000 }) end)
+-- 입력창 영역만 읽음. root를 정하면 그 노드가 main으로 옴
+local function dock_of(cx: WindowCx, pane: number): any
+	local ok, surface = pcall(function() return (cx.session :: any):surface(pane, { root = "dock", nodes = 1000 }) end)
+	return if ok and type(surface) == "table" then surface.main else nil
+end
+
+-- 대화 본문의 할 일 목록. 긴 대화는 읽는 데 수십 ms가 걸리므로 상태나 답변이 바뀌었을 때와, 작업 중에는 10초마다만 읽음
+local BODY_MS = 10000
+local bodies: { [number]: { key: string, at: number, tasks: Tasks } } = {}
+local function body_tasks(cx: WindowCx, a: AgentBlock, state: string): Tasks
+	local key = state .. "\n" .. (a.last_message or "")
+	local known = bodies[a.pane]
+	if known and known.key == key and (state ~= "working" or tern.now() - known.at < BODY_MS) then return known.tasks end
+	local ok, surface = pcall(function() return (cx.session :: any):surface(a.pane, { root = "main", nodes = 5000 }) end)
+	-- 본문에서는 마지막 것이 최신임
+	local latest: any = nil
+	local function find(n: any)
+		if type(n) ~= "table" then return end
+		if n.k == "checklist" and n.p and type(n.p.phases) == "table" then latest = n.p.phases end
+		for _, c in n.c or {} do find(c) end
+	end
+	if ok and type(surface) == "table" then find(surface.main) end
+	local tasks: Tasks = if latest then read_checklist(latest) else { done = 0, total = 0, now = "" }
+	bodies[a.pane] = { key = key, at = tern.now(), tasks = tasks }
+	return tasks
+end
+
+-- Tern 채팅: 입력창 위에 뜨는 서브에이전트 카드와 할 일 목록(checklist)을 읽음
+local function chat_info(cx: WindowCx, a: AgentBlock, name: string, state: string): ({ Sub }, Tasks)
 	local out: { Sub } = {}
 	local tasks: Tasks = { done = 0, total = 0, now = "" }
-	if not ok or type(surface) ~= "table" then return out, tasks end
 	local function text_of(n: any, role: string): string?
 		if n.p and n.p.role == role then return n.p.text end
 		for _, c in n.c or {} do
@@ -380,18 +405,9 @@ local function chat_info(cx: WindowCx, pane: number): ({ Sub }, Tasks)
 		end
 		for _, c in n.c or {} do walk(c) end
 	end
-	walk(surface.dock)
-	-- omp는 입력창 위에, agy는 대화 본문에 목록이 나옴. 본문에서는 마지막 것이 최신임
-	if tasks.total == 0 then
-		local latest: any = nil
-		local function find(n: any)
-			if type(n) ~= "table" then return end
-			if n.k == "checklist" and n.p and type(n.p.phases) == "table" then latest = n.p.phases end
-			for _, c in n.c or {} do find(c) end
-		end
-		find(surface.main)
-		if latest then tasks = read_checklist(latest) end
-	end
+	walk(dock_of(cx, a.pane))
+	-- omp는 입력창 위에, agy는 대화 본문에 목록이 나옴
+	if tasks.total == 0 and name ~= "omp" then tasks = body_tasks(cx, a, state) end
 	return out, tasks
 end
 
@@ -577,7 +593,7 @@ local function collect(cx: WindowCx, details: { [string]: Detail }?): { Row }
 			alive[p.pane] = true
 			local name = acp_of(line) or acp_of(if a then a.command or "" else "") or cli or cli_of(line) or cli_of((p :: any).program or "") or cli_of(if a then a.command or "" else "") or "agent"
 			local subs: { Sub }, chat: Tasks = {}, { done = 0, total = 0, now = "" }
-			if a then subs, chat = chat_info(cx, p.pane) end
+			if a then subs, chat = chat_info(cx, a, name, state) end
 			local session: any = nil
 			if name == "claude" then
 				-- 명령에 세션 id가 있으면 그 세션, 없으면 제목으로 찾음
@@ -640,7 +656,7 @@ local function collect(cx: WindowCx, details: { [string]: Detail }?): { Row }
 		end
 	end
 	for pane in since do
-		if not alive[pane] then since[pane], folds[pane], replies[pane], seen_reply[pane], talks[pane], changed = nil, nil, nil, nil, nil, true end
+		if not alive[pane] then since[pane], folds[pane], replies[pane], seen_reply[pane], talks[pane], bodies[pane], changed = nil, nil, nil, nil, nil, nil, true end
 	end
 	if changed then save_since() end
 	-- 끌어서 정한 순서를 앞에 두고, 새로 생긴 에이전트는 뒤에 붙임
@@ -852,8 +868,7 @@ local function side(): string
 	return if tern.kv.get("side") == "left" then "left" else "right"
 end
 
-local function side_model(cx: WindowCx): any
-	local rows = collect(cx)
+local function side_model(cx: WindowCx, rows: { Row }): any
 	for _, r in rows do
 		(r :: any).icon = string.gsub(icon_of(r.agent) or "sparkle", ":", "-")
 	end
@@ -887,9 +902,9 @@ local function undock()
 	end)
 end
 
-local function refresh_side(cx: WindowCx)
+local function refresh_side(cx: WindowCx, rows: { Row })
 	if not docked then return end
-	local model = side_model(cx)
+	local model = side_model(cx, rows)
 	local key = tern.json.encode(model)
 	if key == docked_last then return end
 	docked_last = key
@@ -897,14 +912,12 @@ local function refresh_side(cx: WindowCx)
 	tern.ui.update(MOUNT, model)
 end
 
-local refresh: (WindowCx) -> ()
+local refresh: () -> ()
 
-local function fold(pane: number?, cx: WindowCx)
+local function fold(pane: number?)
 	if not pane then return end
-	for _, r in collect(cx) do
-		if r.pane == pane then folds[pane] = not r.open end
-	end
-	refresh(cx)
+	folds[pane] = not folds[pane]
+	refresh()
 end
 
 -- 세션의 실제 이름도 바꾸려고 보낼 차례를 기다리는 이름. claude와 omp만 /rename을 명령으로 받음
@@ -916,17 +929,14 @@ end
 
 -- (쓰던 글이 없는지, Tern이 그리는 입력칸인지). 확인하지 못하면 보내지 않음
 local function composer_empty(cx: WindowCx, pane: number): (boolean, boolean)
-	local got, surface = pcall(function() return (cx.session :: any):surface(pane, { nodes = 5000 }) end)
-	if got and type(surface) == "table" then
-		local empty, chat = false, false
-		local function walk(n: any)
-			if type(n) ~= "table" then return end
-			if n.k == "editor" and n.p then chat, empty = true, n.p.text == "" and n.p.sendable ~= false end
-			for _, c in n.c or {} do walk(c) end
-		end
-		walk(surface.dock)
-		if chat then return empty, true end
+	local empty, chat = false, false
+	local function walk(n: any)
+		if type(n) ~= "table" then return end
+		if n.k == "editor" and n.p then chat, empty = true, n.p.text == "" and n.p.sendable ~= false end
+		for _, c in n.c or {} do walk(c) end
 	end
+	walk(dock_of(cx, pane))
+	if chat then return empty, true end
 	-- 셸에서 실행한 Claude Code: 아래쪽 두 가로줄 사이의 입력 줄을 봄
 	local ok, read = pcall(function() return (cx.session :: any):read(pane, { lines = 20 }) end)
 	local lines = if ok and type(read) == "table" then read.lines else nil
@@ -942,9 +952,7 @@ local function composer_empty(cx: WindowCx, pane: number): (boolean, boolean)
 	return false, false
 end
 
-local function send_renames(cx: WindowCx)
-	local queue = pending()
-	if next(queue) == nil then return end
+local function send_renames(cx: WindowCx, queue: { [string]: Alias }, rows: { Row })
 	local open = {}
 	for _, p in cx.session:panes() do
 		open[string.format("%.0f", p.pane)] = true
@@ -953,7 +961,7 @@ local function send_renames(cx: WindowCx)
 	for id in queue do
 		if not open[id] then queue[id], changed = nil, true end
 	end
-	for _, r in collect(cx) do
+	for _, r in rows do
 		local id = string.format("%.0f", r.pane)
 		local want = queue[id]
 		if want and want.agent ~= r.agent then
@@ -992,8 +1000,7 @@ local function rename(value: string, cx: WindowCx)
 	end
 	tern.kv.set("names", names)
 	tern.kv.set("pending", queue)
-	send_renames(cx)
-	refresh(cx)
+	refresh()
 end
 
 local go: (number?, WindowCx) -> boolean
@@ -1004,7 +1011,7 @@ local function dock(cx: WindowCx)
 	-- Tern 알림은 창 오른쪽 위에 고정돼 있어 패널 폭만큼 옆으로 옮김
 	if side() == "right" then css ..= string.format(" #banners.tn-bn-stack, .tn-nd.stage { right: %dpx !important; }", WIDTH + 12) end
 	tern.css("dock", css)
-	local model = side_model(cx)
+	local model = side_model(cx, collect(cx))
 	docked_last = tern.json.encode(model)
 	docked = true
 	sync_button()
@@ -1023,16 +1030,16 @@ local function dock(cx: WindowCx)
 				go(tonumber(ev.value), ecx)
 			elseif ev.ev == "order" then
 				reorder(ev.value, ecx)
-				refresh(ecx)
+				refresh()
 			elseif ev.ev == "rename" then
 				rename(ev.value, ecx)
 			elseif ev.ev == "fold" then
-				fold(tonumber(ev.value), ecx)
+				fold(tonumber(ev.value))
 			elseif ev.ev == "new" then
 				ecx:command("new_agent_block")
 			elseif ev.ev == "pane" then
 				open_pane(ecx)
-				refresh(ecx)
+				refresh()
 			elseif ev.ev == "close" then
 				tern.kv.set("docked", false)
 				undock()
@@ -1047,19 +1054,33 @@ local function dock(cx: WindowCx)
 	})
 end
 
-refresh = function(cx: WindowCx)
-	refresh_side(cx)
-	local panes = hubs(cx)
-	if #panes == 0 then
-		last = ""
-		return
-	end
+-- 목록은 한 번만 모아 이름 변경, 사이드 패널, pane이 함께 씀
+local function update(cx: WindowCx)
+	local panes, queue = hubs(cx), pending()
+	if #panes == 0 then last = "" end
+	local renaming = next(queue) ~= nil
+	if not docked and #panes == 0 and not renaming then return end
 	local details = {}
 	local rows = collect(cx, details)
+	if renaming then send_renames(cx, queue, rows) end
+	refresh_side(cx, rows)
+	if #panes == 0 then return end
 	local key = tern.json.encode({ rows = tern.json.array(rows), details = details, panes = tern.json.array(panes) })
 	if key == last then return end
 	last = key
-	for _, pane in panes do cx.canvas:set(pane, { view = build(rows, details) }) end
+	local view = build(rows, details)
+	for _, pane in panes do cx.canvas:set(pane, { view = view }) end
+end
+
+-- 한꺼번에 몰려오는 이벤트는 한 번의 갱신으로 합침
+local queued = false
+refresh = function()
+	if queued then return end
+	queued = true
+	tern.timer(30, function(cx)
+		queued = false
+		if cx then update(cx) end
+	end)
 end
 
 local function toggle(cx: WindowCx)
@@ -1121,7 +1142,7 @@ tern.on("canvas_action", function(ev, cx)
 	end
 	-- act는 "=" 앞부분, value는 뒷부분임
 	if ev.act == "fold" then
-		fold(tonumber(ev.value), cx)
+		fold(tonumber(ev.value))
 		return true
 	elseif ev.act == "order" then
 		local moved = string.match(ev.item or "", "p(%d+)$")
@@ -1136,7 +1157,7 @@ tern.on("canvas_action", function(ev, cx)
 			if r.state == state and id ~= moved then table.insert(rest, id) end
 		end
 		if moved then reorder(moved .. "," .. (rest[(tonumber(ev.value) or 0) + 1] or ""), cx) end
-		refresh(cx)
+		refresh()
 		return true
 	elseif ev.act == "rename" then
 		ask_name(tostring(ev.value), cx)
@@ -1148,16 +1169,13 @@ tern.on("canvas_action", function(ev, cx)
 end)
 
 for _, name in { "agent_state", "agent_finished", "pane_closed", "focus", "title" } do
-	(tern.on :: any)(name, function(_ev: any, cx: WindowCx) refresh(cx) end)
+	(tern.on :: any)(name, function() refresh() end)
 end
 
 -- 이벤트가 없는 일반 셸 CLI와 경과 시간은 주기적으로 갱신함
 local function tick(cx: WindowCx?)
 	tern.timer(2000, tick)
-	if cx then
-		send_renames(cx)
-		refresh(cx)
-	end
+	if cx then update(cx) end
 end
 tick(nil)
 
