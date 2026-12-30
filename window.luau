@@ -37,7 +37,8 @@ local CLOSE_MS = 550
 -- hub.css의 패널 전환과 시간, 속도가 같아야 터미널과 패널이 붙어서 움직임
 local SLIDE = "transition: margin 0.5s cubic-bezier(0.4, 0, 0.2, 1) !important;"
 -- sort는 대기 중인 카드를 끌어 옮겼을 때 at 대신 쓰는 정렬 값. 상태가 바뀌면 없어짐
-type Since = { state: string, at: number, sort: number? }
+-- busy는 Tern이 작업 중이라고 알리기 시작한 시각
+type Since = { state: string, at: number, sort: number?, busy: number? }
 local since: { [number]: Since } = {}
 -- 다시 불러와도 경과 시간이 이어지도록 상태가 바뀔 때마다 저장함
 do
@@ -45,7 +46,7 @@ do
 	if type(saved) == "table" then
 		for id, v in saved do
 			local pane = tonumber(id)
-			if pane and type(v) == "table" and v.state and v.at then since[pane] = { state = v.state, at = v.at, sort = v.sort } end
+			if pane and type(v) == "table" and v.state and v.at then since[pane] = { state = v.state, at = v.at, sort = v.sort, busy = v.busy } end
 		end
 	end
 end
@@ -271,6 +272,15 @@ local function find_session(title: string, sessions: { any }): any
 		end
 	end
 	return best
+end
+
+-- Tern은 /compact(캐시 만료 전 자동 압축 포함)가 끝난 뒤에도 작업 중으로 알림. Claude Code가 스스로 대기로 적어 두었으면
+-- 대기가 시작된 시각을 tern.now() 기준으로 돌려줌. 막 시작한 작업은 기록이 아직 바뀌지 않았을 수 있어 잠시 기다림
+local REST_MS = 5000
+local function rested_at(session: any, cwd: string?, busy: number): number?
+	if not session or session.cwd ~= cwd or session.status ~= "idle" or tern.now() - busy < REST_MS then return nil end
+	local ended = tonumber(session.statusUpdatedAt) or os.time() * 1000
+	return math.max(busy, tern.now() - math.max(0, os.time() * 1000 - ended))
 end
 
 local function file_subs(best: any): { Sub }
@@ -582,18 +592,7 @@ local function collect(cx: WindowCx, details: { [string]: Detail }?): { Row }
 			local state: string = if a then a.state elseif p.busy then "working" else "idle"
 			local screen = if cli == "codex" then codex_screen(cx, p.pane) elseif cli == "claude" then claude_screen(cx, p.pane) else nil
 			if screen and screen.asking then state = "waiting_input" end
-			if state == "idle" and p.alert then state = "done" end
-			local seen = since[p.pane]
-			if seen == nil or seen.state ~= state then
-				-- 끝난 것을 열어 본 것뿐이면 끝난 시각을 그대로 둠
-				seen = { state = state, at = if seen and seen.state == "done" and state == "idle" then seen.at else tern.now() }
-				since[p.pane] = seen
-				changed = true
-			end
-			alive[p.pane] = true
 			local name = acp_of(line) or acp_of(if a then a.command or "" else "") or cli or cli_of(line) or cli_of((p :: any).program or "") or cli_of(if a then a.command or "" else "") or "agent"
-			local subs: { Sub }, chat: Tasks = {}, { done = 0, total = 0, now = "" }
-			if a then subs, chat = chat_info(cx, a, name, state) end
 			local session: any = nil
 			if name == "claude" then
 				-- 명령에 세션 id가 있으면 그 세션, 없으면 제목으로 찾음
@@ -601,6 +600,29 @@ local function collect(cx: WindowCx, details: { [string]: Detail }?): { Row }
 				for _, s in claude do if s.sessionId == id then session = s end end
 				session = session or find_session(p.title, claude)
 			end
+			local seen = since[p.pane]
+			local busy: number?, rested: number? = nil, nil
+			if a and state == "working" then
+				local began = if seen then seen.busy or (if seen.state == "working" then seen.at else nil) else nil
+				-- Tern을 다시 켜면 tern.now()가 0부터 시작하므로, 저장된 시각이 더 클 수 있음
+				local from: number = math.min(began or math.huge, tern.now())
+				busy, rested = from, rested_at(session, p.cwd, from)
+				if rested then state = "idle" end
+			end
+			if state == "idle" and p.alert then state = "done" end
+			if seen == nil or seen.state ~= state then
+				-- 끝난 것을 열어 본 것뿐이면 끝난 시각을 그대로 둠
+				seen = { state = state, at = if seen and seen.state == "done" and state == "idle" then seen.at else rested or tern.now() }
+				since[p.pane] = seen
+				changed = true
+			end
+			if seen.busy ~= busy then
+				seen.busy = busy
+				changed = true
+			end
+			alive[p.pane] = true
+			local subs: { Sub }, chat: Tasks = {}, { done = 0, total = 0, now = "" }
+			if a then subs, chat = chat_info(cx, a, name, state) end
 			if #subs == 0 and session then subs = file_subs(session) end
 			local tasks_done, tasks_total, task_now = chat.done, chat.total, chat.now
 			if session then
