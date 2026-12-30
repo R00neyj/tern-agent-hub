@@ -335,9 +335,6 @@ draw = function(ui: any, model: any)
 							class = "ah-name", value = draft, ["aria-label"] = t("ui.rename"), placeholder = r.original,
 							on = {
 								input = function(_ui: any, ev: any) draft = ev.value end,
-								keydown = function(kui: any, ev: any)
-									if ev.value == "Enter" then finish(kui, ev.key, true) elseif ev.value == "Escape" then finish(kui, ev.key, false) end
-								end,
 								-- 아무것도 안 쓰고 다른 곳을 누르면 그대로 둠
 								blur = function(kui: any, ev: any) finish(kui, ev.key, draft ~= "") end,
 							},
@@ -431,15 +428,18 @@ draw = function(ui: any, model: any)
 	end
 	bound = drags
 	if field and field ~= focused then
+		-- keydown으로 받으면 포커스가 돌아간 채팅창에도 Enter가 전달되므로 단축키로 가로챔
+		ui.shortcut(field, "enter", "save")
 		ui.shortcut(field, "escape", "cancel")
-		ui.focus(field)
+		-- ui.focus는 채팅창에 포커스가 있으면 무시되므로, 레이어로 열어 포커스를 가져옴. 닫히면 원래 자리로 돌아감
+		ui.layer(field, "popover", { trap = "none", focus = field })
 	end
 	focused = field
 end
 
 return { mount = draw, update = draw, event = function(ui: any, ev: any)
 	if ev.ev == "shortcut" then
-		if ev.value == "cancel" then finish(ui, ev.key, false) end
+		if ev.value == "save" or ev.value == "cancel" then finish(ui, ev.key, ev.value == "save") end
 		return
 	end
 	view.event(ui, ev)
